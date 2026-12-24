@@ -1,0 +1,427 @@
+// Bubble Shooter levels
+//
+// world: Name | short description         starts a new world (one page in the level select)
+// level: Name                             starts a level; settings and board rows follow
+//   goal: clear | stars | score N         default clear
+//   misses: N    non-popping shots before a new row drops (0 = never; default 6)
+//   shots: N     total shots allowed (0 or absent = unlimited)
+//   timer: N     the ceiling drops one row every N seconds (0 or absent = off)
+//   par: N       shots for a 3-star finish (absent = any win gets 3 stars)
+//
+// Board rows: row 1 has 12 cells, row 2 has 11 (offset half a bubble right),
+// then 12, 11, ... alternately; up to 13 rows. Spaces are ignored.
+//   R G B Y P O   red green blue yellow purple orange
+//   r g b y p o   the same colours frozen in ice (a pop next to them thaws them)
+//   *             star (free it by dropping or blasting it)
+//   @             bomb (goes off when anything next to it is destroyed)
+//   #             stone (can't be matched; falls when cut loose)
+//   .             empty
+// Every bubble must connect to the top row. `cargo test` checks all of this,
+// and `cargo test --release balance_report -- --ignored --nocapture` plays
+// every level with an automated player to measure difficulty.
+
+// ===========================================================================
+world: Basics | Match three, drop the rest
+
+level: Warm-up
+par: 8
+misses: 8
+RRRGGGBBBRRR
+RRGGGBBBRRR
+BBBRRRGGGBBB
+BBRRRGGGBBB
+
+level: Hanging Gardens
+par: 5
+misses: 7
+############
+GG..YY..PP.
+.G...Y...P..
+RR..BB..RR.
+.R...B...R..
+YY..GG..YY.
+.Y...G...Y..
+
+level: Pillars
+par: 5
+misses: 7
+YYYBBBRRRGGG
+BB..GG..RR.
+.R...B...G..
+GG..RR..BB.
+.B...G...R..
+RR..BB..GG.
+
+level: Diagonals
+par: 8
+misses: 7
+RRGGBBYYRRGG
+RGGBBYYRRGG
+GGBBYYRRGGBB
+GBBYYRRGGBB
+BBYYRRGGBBYY
+BYYRRGGBBYY
+
+level: Arrowhead
+par: 10
+misses: 6
+##BBBRRRBB##
+#BBRRRRRBB#
+.YYYGGGGYYY.
+.YYGGGGGYY.
+..PPPBBPPP..
+..PPBBBPP..
+...RRRRRR...
+...YYYYY...
+
+level: Stone Shelf
+par: 13
+misses: 6
+##BBYYYYBB##
+#BBYYYYYBB#
+RR##RRRR##RR
+GGGGGGGGGGG
+YYBBYYBBYYBB
+
+level: Fortress
+par: 20
+misses: 5
+#YYYY##YYYY#
+#YYYYYYYYY#
+#.RRRRRRRR.#
+#GGGGGGGGG#
+##BBBBBBBB##
+#PPPPPPPPP#
+.#RRRRRRRR#.
+
+level: Six Colours
+par: 17
+misses: 5
+RRGGBBYYPPOO
+RGGBBYYPPOO
+OORRGGBBYYPP
+ORRGGBBYYPP
+PPOORRGGBBYY
+POORRGGBBYY
+
+level: Crown Jewels
+par: 18
+misses: 4
+PPPPOOOOPPPP
+P#OOOOOOO#P
+RRRR####RRRR
+RGGGGBBBBGR
+YYBBRRGGPPOO
+YBBRRGGPPOO
+#OOPPGGRRBB#
+YYOOPPGGRRB
+
+level: Checkmate
+par: 34
+misses: 7
+RGBYPRGBYPRG
+GBYPRGBYPRG
+BYPRGBYPRGBY
+YPRGBYPRGBY
+
+// ===========================================================================
+world: Stars | Free every star by cutting it loose
+
+level: First Star
+par: 4
+goal: stars
+misses: 8
+RRRRYYYYBBBB
+RRRYYYYBBBB
+GGGRRBBYYGGG
+.GG.R*Y.GG.
+
+level: Star Curtain
+par: 3
+goal: stars
+misses: 7
+YYYBBBRRRGGG
+BB..GG..RR.
+.B...G...R..
+YY..RR..BB.
+.*...*...*..
+
+level: Chandeliers
+par: 4
+goal: stars
+misses: 6
+...#....#...
+..RG....BY.
+..GRR...YBB.
+..G*R...Y*B
+...YG....RG.
+
+level: Twin Stars
+par: 7
+goal: stars
+misses: 7
+BBBGGGGGGBBB
+BBGGRRRGGBB
+YY*RR..RR*YY
+YY.......YY
+
+level: Stone Vault
+par: 10
+goal: stars
+misses: 6
+############
+#RRRYYYBBB#
+##R*RY*YB*B#
+#RRRYYYBBB#
+GGGGGGGGGGGG
+BBRRYYBBRRY
+RRYYBBRRYYBB
+
+level: Score Rush
+par: 14
+goal: score 1300
+misses: 6
+############
+RGBYRGBYRGB
+GBYRGBYRGBYR
+YYRRRGGGBBB
+BBBBYYYYRRRR
+
+level: Constellation
+par: 8
+goal: stars
+misses: 5
+GGGGRRRRBBBB
+G*GGR*RRB*B
+YYYYPPPPYYYY
+Y*YYP*PPY*Y
+RRRRGGGGBBBB
+
+level: Buried Treasure
+par: 10
+goal: stars
+misses: 6
+RRGGBBYYRRGG
+RGGBB*YRRGG
+GGBBYYRRGGBB
+G*BBYYRR*GB
+BBYYRRGGBBYY
+
+level: Score Attack
+par: 29
+goal: score 3000
+misses: 5
+############
+RGBYPRGBYPR
+GBYPRGBYPRGB
+RRGGBBYYPPR
+PPYYBBGGRRPP
+GBYPRGBYPRG
+BBPPRRYYGGBB
+
+level: Star Fortress
+par: 23
+goal: stars
+misses: 4
+#RRRR##BBBB#
+#RR*RYYB*BB
+##GGGYYGGG##
+#P*PPYPP*P#
+YYYYBBBBYYYY
+GGGRRRRRGGG
+
+// ===========================================================================
+world: Ice and Fire | Thaw the frozen, light the fuses
+
+level: Thin Ice
+par: 5
+misses: 7
+RRRRGGGGBBBB
+RRRGGGGBBBB
+rrrrggggbbbb
+RRRGGGGBBBB
+
+level: First Fuse
+par: 9
+misses: 7
+RRRRGGGGBBBB
+RRR@GGGG@BB
+YYYY@RR@YYYY
+YYYYRRRYYYY
+GGGGBBBBGGGG
+
+level: Powder Keg
+par: 5
+goal: stars
+misses: 5
+############
+#RR@*@RR@*@
+GGGGYYYYGGGG
+BBBRRRRRBBB
+
+level: Chain Reaction
+par: 9
+misses: 6
+BBBBYYYYBBBB
+GGGGGGGGGGG
+@R@R@R@R@R@R
+YYYYYYYYYYY
+RRGGBBRRGGBB
+
+level: Frozen Stars
+par: 8
+goal: stars
+misses: 6
+RRRRBBBBRRRR
+rrr*bbbb*rr
+GGGGYYYYGGGG
+GGGyyyyyGGG
+BBBBBBBBBBBB
+
+level: Permafrost
+par: 12
+misses: 5
+RRGGBBYYPPRR
+RggBBYYppRR
+GGbbYYrrPPgg
+gBByyRRppGG
+BBYYRRPPGGBB
+
+level: Cold Snap
+par: 16
+misses: 6
+YYbbYYRRggRR
+YbbYYRRggRR
+GGyyGGBBrrBB
+GyyGGBBrrBB
+BBBBGGGGRRRR
+
+level: Glacier
+par: 21
+misses: 6
+bbbbrrrrbbbb
+bbbrrrrrbbb
+yyyyggggyyyy
+YYYGGGGGYYY
+RRRRBBBBRRRR
+
+level: Minefield
+par: 26
+misses: 6
+GGGRRRBBBYYY
+G@GR@RB@BY@
+YYYBBBRRRGGG
+Y@YB@BR@RG@
+PPPPPPPPPPPP
+
+level: Ice Fortress
+par: 23
+misses: 4
+#bbbb##rrrr#
+#BBBBGGRRRR
+#yy@yy@yy@y#
+#GGGGGGGGGG
+PPPPRRRRPPPP
+GGGGBBBBGGG
+
+// ===========================================================================
+world: Pressure | Limited shots and a falling ceiling
+
+level: Ticking Ceiling
+par: 7
+misses: 0
+timer: 14
+RRGGBBYYRRGG
+RGGBBYYRRGG
+GGBBYYRRGGBB
+GBBYYRRGGBB
+
+level: Count Your Shots
+par: 8
+shots: 11
+misses: 6
+RRRRGGGGBBBB
+RRRGGGGBBBB
+YYYYRRRRGGGG
+YYYRRRRGGGG
+BBBBYYYYRRRR
+BBBYYYYRRRR
+
+level: Precision
+par: 8
+shots: 20
+misses: 6
+BBBB@RR@BBBB
+GGG@YY@GGGG
+RRRRYYYYRRRR
+PPP@PPP@PPP
+
+level: Sharpshooter
+par: 8
+shots: 17
+goal: stars
+misses: 6
+GGGGRRRRBBBB
+GGGRRRRBBBB
+YY*YYRRYY*YY
+PPPPPPPPPPP
+
+level: Hurry Up
+par: 10
+misses: 0
+timer: 9
+RRRRBBBBGGGG
+rrrBBBBgggg
+YYYYRRRRBBBB
+
+level: Every Shot Counts
+par: 12
+shots: 18
+goal: score 2000
+misses: 6
+############
+RGBYRGBYRGB
+GBYRGBYRGBYR
+BYRGBYRGBYR
+RRGGBBYYRRGG
+RGGBBYYRRGG
+
+level: Countdown
+par: 15
+shots: 20
+misses: 6
+PPRRGGBBYYPP
+PrrGGbbYYpP
+GG@BBYY@RRGG
+GggBByyRRgG
+YYPPRRGGBBYY
+
+level: Avalanche
+par: 15
+goal: stars
+misses: 0
+timer: 16
+############
+#GGG#YY#BBB
+#R*R#YY#R*R#
+#RRR.*.RRR#
+GGGGBBBBGGGG
+
+level: Rising Tide
+par: 22
+misses: 0
+timer: 18
+YYBBYYBBYYBB
+YBBYYBBYYBB
+GGRRGGRRGGRR
+
+level: The Summit
+par: 17
+goal: stars
+misses: 0
+timer: 10
+#PPP@##@RRR#
+#P*Pyy@R*R#
+##ggBBBByy##
+#OOO*@*OOO#
+YYRRBBGGRRYY

@@ -1,0 +1,140 @@
+//! Input in virtual coordinates, crisp text in the bundled font, and buttons.
+
+use macroquad::prelude::*;
+use std::cell::{Cell as StdCell, RefCell};
+
+thread_local! {
+    static SCALE: StdCell<f32> = const { StdCell::new(1.0) };
+    static FONT: RefCell<Option<Font>> = const { RefCell::new(None) };
+}
+
+/// How many real pixels one virtual unit covers, so glyphs are rasterized at
+/// their true on-screen size instead of being stretched.
+pub fn set_scale(s: f32) {
+    SCALE.with(|v| v.set(s.max(0.1)));
+}
+
+pub fn set_font(font: Font) {
+    FONT.with(|f| *f.borrow_mut() = Some(font));
+}
+
+fn scale() -> f32 {
+    SCALE.with(|v| v.get())
+}
+
+fn with_font<R>(f: impl FnOnce(Option<&Font>) -> R) -> R {
+    FONT.with(|cell| f(cell.borrow().as_ref()))
+}
+
+pub struct Input {
+    pub mouse: Vec2,
+    pub left: bool,
+    pub right: bool,
+}
+
+/// Text with an extra animation scale (1.0 = normal) that doesn't create new
+/// glyph sizes, so bouncing text stays cheap.
+pub fn text_ex(s: &str, x: f32, y: f32, size: f32, anim: f32, color: Color) {
+    let k = scale();
+    with_font(|font| {
+        draw_text_ex(s, x, y, TextParams {
+            font,
+            font_size: (size * k).round().max(1.0) as u16,
+            font_scale: anim / k,
+            color,
+            ..Default::default()
+        })
+    });
+}
+
+pub fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
+    text_ex(s, x, y, size, 1.0, color);
+}
+
+pub fn text_width(s: &str, size: f32) -> f32 {
+    let k = scale();
+    with_font(|font| measure_text(s, font, (size * k).round().max(1.0) as u16, 1.0 / k).width)
+}
+
+/// Centred text, scaled about its middle by `anim`.
+pub fn text_centered_ex(s: &str, cx: f32, y: f32, size: f32, anim: f32, color: Color) {
+    let w = text_width(s, size) * anim;
+    let y = y + (anim - 1.0) * size * 0.35;
+    text_ex(s, cx - w / 2.0, y, size, anim, color);
+}
+
+pub fn text_centered(s: &str, cx: f32, y: f32, size: f32, color: Color) {
+    text_centered_ex(s, cx, y, size, 1.0, color);
+}
+
+/// Centred text with a soft dark drop shadow, for titles and popups.
+pub fn text_shadowed(s: &str, cx: f32, y: f32, size: f32, anim: f32, color: Color) {
+    let d = (size * 0.06).max(1.5);
+    let shadow = Color::new(0.0, 0.0, 0.0, 0.55 * color.a);
+    text_centered_ex(s, cx + d, y + d, size, anim, shadow);
+    text_centered_ex(s, cx, y, size, anim, color);
+}
+
+pub fn text_right(s: &str, right: f32, y: f32, size: f32, color: Color) {
+    text(s, right - text_width(s, size), y, size, color);
+}
+
+/// Filled rounded rectangle built from non-overlapping triangles, so
+/// translucent colours stay even (no darker seams or corner spots).
+pub fn rounded_rect(r: Rect, radius: f32, color: Color) {
+    let rad = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
+    let centre = vec2(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let corners = [
+        (r.x + r.w - rad, r.y + r.h - rad, 0.0f32),
+        (r.x + rad, r.y + r.h - rad, 90.0),
+        (r.x + rad, r.y + rad, 180.0),
+        (r.x + r.w - rad, r.y + rad, 270.0),
+    ];
+    const SEG: usize = 6;
+    let mut pts = Vec::with_capacity(4 * (SEG + 1));
+    for (cx, cy, start) in corners {
+        for i in 0..=SEG {
+            let a = (start + 90.0 * i as f32 / SEG as f32).to_radians();
+            pts.push(vec2(cx + rad * a.cos(), cy + rad * a.sin()));
+        }
+    }
+    for i in 0..pts.len() {
+        draw_triangle(centre, pts[i], pts[(i + 1) % pts.len()], color);
+    }
+}
+
+/// A raised card: soft shadow, body, and a faint sheen on the top half.
+pub fn card(r: Rect, radius: f32, color: Color) {
+    for i in 0..3 {
+        let g = 2.0 + i as f32 * 2.0;
+        rounded_rect(
+            Rect::new(r.x - g * 0.5, r.y + g, r.w + g, r.h + g * 0.5),
+            radius + g * 0.5,
+            Color::new(0.0, 0.0, 0.0, 0.12),
+        );
+    }
+    rounded_rect(r, radius, color);
+    rounded_rect(
+        Rect::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h * 0.48),
+        (radius - 2.0).max(1.0),
+        Color::new(1.0, 1.0, 1.0, 0.04),
+    );
+}
+
+/// Draws a button and returns true when it is clicked.
+pub fn button(r: Rect, label: &str, size: f32, input: &Input, enabled: bool) -> bool {
+    let hover = enabled && r.contains(input.mouse);
+    let bg = if !enabled {
+        Color::new(0.16, 0.18, 0.24, 1.0)
+    } else if hover {
+        Color::new(0.36, 0.47, 0.78, 1.0)
+    } else {
+        Color::new(0.24, 0.31, 0.52, 1.0)
+    };
+    let lift = if hover { -2.0 } else { 0.0 };
+    let body = Rect::new(r.x, r.y + lift, r.w, r.h);
+    card(body, 12.0, bg);
+    let fg = if enabled { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.35) };
+    text_shadowed(label, body.x + body.w / 2.0, body.y + body.h / 2.0 + size * 0.36, size, 1.0, fg);
+    hover && input.left
+}

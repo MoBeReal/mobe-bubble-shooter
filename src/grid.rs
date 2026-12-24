@@ -1,0 +1,255 @@
+//! The hex grid: geometry, neighbours, matching, floating detection, collision.
+
+use crate::config::*;
+use macroquad::prelude::*;
+use std::collections::VecDeque;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cell {
+    Empty,
+    Color(u8),
+    /// Can't be matched; only falls when cut loose (or hit by a bomb).
+    Stone,
+    /// A coloured bubble frozen in ice: doesn't match until a neighbouring pop
+    /// thaws it into a normal bubble of its colour.
+    Ice(u8),
+    /// Goal bubble: can't be matched; freed by dropping it (or blasting it).
+    Star,
+    /// Explodes, clearing its neighbours, when anything next to it is destroyed.
+    Bomb,
+}
+
+impl Cell {
+    pub fn occupied(self) -> bool {
+        self != Cell::Empty
+    }
+}
+
+#[derive(Clone)]
+pub struct Grid {
+    pub cells: [[Cell; COLS]; ROWS],
+    /// Flips every time a row is pushed in, so each row keeps its offset as it moves down.
+    pub parity: usize,
+}
+
+impl Grid {
+    pub fn empty() -> Self {
+        Grid {
+            cells: [[Cell::Empty; COLS]; ROWS],
+            parity: 0,
+        }
+    }
+
+    /// Builds a grid from text rows. Row 0 has 12 cells, row 1 has 11 (offset
+    /// half a bubble right), and so on alternately. Spaces are ignored.
+    ///   R G B Y P O = colours, r g b y p o = the same colours frozen in ice,
+    ///   * = star, @ = bomb, # = stone, . = empty
+    pub fn from_layout(rows: &[&str]) -> Result<Self, String> {
+        let mut g = Grid::empty();
+        if rows.len() >= DEATH_ROW {
+            return Err(format!("{} rows is too many (max {})", rows.len(), DEATH_ROW - 1));
+        }
+        for (r, line) in rows.iter().enumerate() {
+            let chars: Vec<char> = line.chars().filter(|c| !c.is_whitespace()).collect();
+            if chars.len() != g.row_len(r) {
+                return Err(format!(
+                    "row {r} has {} cells, expected {}",
+                    chars.len(),
+                    g.row_len(r)
+                ));
+            }
+            for (c, ch) in chars.into_iter().enumerate() {
+                const COLOURS: &str = "RGBYPO";
+                g.cells[r][c] = match ch {
+                    '.' => Cell::Empty,
+                    '#' => Cell::Stone,
+                    '*' => Cell::Star,
+                    '@' => Cell::Bomb,
+                    c if c.is_ascii_lowercase() && COLOURS.contains(c.to_ascii_uppercase()) => {
+                        Cell::Ice(COLOURS.find(c.to_ascii_uppercase()).unwrap() as u8)
+                    }
+                    'R' => Cell::Color(0),
+                    'G' => Cell::Color(1),
+                    'B' => Cell::Color(2),
+                    'Y' => Cell::Color(3),
+                    'P' => Cell::Color(4),
+                    'O' => Cell::Color(5),
+                    other => return Err(format!("unknown cell '{other}' in row {r}")),
+                };
+            }
+        }
+        Ok(g)
+    }
+
+    // ----- Geometry ----------------------------------------------------------
+
+    pub fn shifted(&self, row: usize) -> bool {
+        (row + self.parity) % 2 == 1
+    }
+
+    pub fn row_len(&self, row: usize) -> usize {
+        if self.shifted(row) {
+            COLS - 1
+        } else {
+            COLS
+        }
+    }
+
+    pub fn cell_pos(&self, row: usize, col: usize) -> Vec2 {
+        let offset = if self.shifted(row) { R } else { 0.0 };
+        vec2(
+            R + col as f32 * 2.0 * R + offset,
+            TOP + R + row as f32 * ROW_H,
+        )
+    }
+
+    pub fn all_cells(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        (0..ROWS).flat_map(move |r| (0..self.row_len(r)).map(move |c| (r, c)))
+    }
+
+    pub fn neighbors(&self, row: usize, col: usize) -> Vec<(usize, usize)> {
+        let offsets: [(isize, isize); 6] = if self.shifted(row) {
+            [(0, -1), (0, 1), (-1, 0), (-1, 1), (1, 0), (1, 1)]
+        } else {
+            [(0, -1), (0, 1), (-1, -1), (-1, 0), (1, -1), (1, 0)]
+        };
+        offsets
+            .iter()
+            .filter_map(|&(dr, dc)| {
+                let nr = row as isize + dr;
+                let nc = col as isize + dc;
+                if nr < 0 || nr >= ROWS as isize || nc < 0 {
+                    return None;
+                }
+                let (nr, nc) = (nr as usize, nc as usize);
+                (nc < self.row_len(nr)).then_some((nr, nc))
+            })
+            .collect()
+    }
+
+    // ----- Queries -----------------------------------------------------------
+
+    /// Breadth-first fill from `starts` through cells that satisfy `pass`.
+    pub fn flood(&self, starts: &[(usize, usize)], pass: impl Fn(Cell) -> bool) -> Vec<(usize, usize)> {
+        let mut seen = [[false; COLS]; ROWS];
+        let mut queue = VecDeque::new();
+        for &(r, c) in starts {
+            if !seen[r][c] && pass(self.cells[r][c]) {
+                seen[r][c] = true;
+                queue.push_back((r, c));
+            }
+        }
+        let mut out = Vec::new();
+        while let Some((r, c)) = queue.pop_front() {
+            out.push((r, c));
+            for (nr, nc) in self.neighbors(r, c) {
+                if !seen[nr][nc] && pass(self.cells[nr][nc]) {
+                    seen[nr][nc] = true;
+                    queue.push_back((nr, nc));
+                }
+            }
+        }
+        out
+    }
+
+    /// Connected same-colour group containing (row, col).
+    pub fn group(&self, row: usize, col: usize) -> Vec<(usize, usize)> {
+        match self.cells[row][col] {
+            Cell::Color(k) => self.flood(&[(row, col)], |x| x == Cell::Color(k)),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Occupied cells with no path to the ceiling.
+    pub fn floating(&self) -> Vec<(usize, usize)> {
+        let roots: Vec<_> = (0..self.row_len(0)).map(|c| (0, c)).collect();
+        let mut anchored = [[false; COLS]; ROWS];
+        for (r, c) in self.flood(&roots, Cell::occupied) {
+            anchored[r][c] = true;
+        }
+        self.all_cells()
+            .filter(|&(r, c)| self.cells[r][c].occupied() && !anchored[r][c])
+            .collect()
+    }
+
+    pub fn colors_present(&self) -> Vec<u8> {
+        let mut present = [false; MAX_COLORS];
+        for (r, c) in self.all_cells() {
+            if let Cell::Color(k) | Cell::Ice(k) = self.cells[r][c] {
+                present[k as usize] = true;
+            }
+        }
+        (0..MAX_COLORS as u8).filter(|&k| present[k as usize]).collect()
+    }
+
+    /// Any coloured bubble left, frozen or not.
+    pub fn has_colors(&self) -> bool {
+        self.all_cells()
+            .any(|(r, c)| matches!(self.cells[r][c], Cell::Color(_) | Cell::Ice(_)))
+    }
+
+    pub fn count(&self, pred: impl Fn(Cell) -> bool) -> usize {
+        self.all_cells().filter(|&(r, c)| pred(self.cells[r][c])).count()
+    }
+
+    pub fn reached_death_row(&self) -> bool {
+        (DEATH_ROW..ROWS).any(|r| self.cells[r].iter().any(|c| c.occupied()))
+    }
+
+    /// True if a bubble centred at `pos` should stop here. Only checks rows
+    /// near `pos`, since nothing further away can be touching it.
+    pub fn hits(&self, pos: Vec2) -> bool {
+        if pos.y <= TOP + R {
+            return true;
+        }
+        let rf = (pos.y - TOP - R) / ROW_H;
+        let lo = (rf - 1.5).floor().max(0.0) as usize;
+        let hi = ((rf + 1.5).ceil().max(0.0) as usize).min(ROWS - 1);
+        let reach = 2.0 * R * HIT_FACTOR;
+        for r in lo..=hi {
+            for c in 0..self.row_len(r) {
+                if self.cells[r][c].occupied() && self.cell_pos(r, c).distance(pos) < reach {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Nearest empty cell to `pos` that touches the ceiling or another bubble.
+    pub fn snap_cell(&self, pos: Vec2) -> Option<(usize, usize)> {
+        let mut best: Option<(usize, usize, f32)> = None;
+        for (r, c) in self.all_cells() {
+            if self.cells[r][c].occupied() {
+                continue;
+            }
+            let attached = r == 0
+                || self
+                    .neighbors(r, c)
+                    .iter()
+                    .any(|&(nr, nc)| self.cells[nr][nc].occupied());
+            if !attached {
+                continue;
+            }
+            let d = self.cell_pos(r, c).distance(pos);
+            if best.is_none_or(|b| d < b.2) {
+                best = Some((r, c, d));
+            }
+        }
+        best.map(|(r, c, _)| (r, c))
+    }
+
+    // ----- Mutation ----------------------------------------------------------
+
+    /// Pushes everything down one row and fills a new top row.
+    pub fn push_row(&mut self, mut fill: impl FnMut() -> Cell) {
+        for r in (1..ROWS).rev() {
+            self.cells[r] = self.cells[r - 1];
+        }
+        self.cells[0] = [Cell::Empty; COLS];
+        self.parity ^= 1;
+        for c in 0..self.row_len(0) {
+            self.cells[0][c] = fill();
+        }
+    }
+}

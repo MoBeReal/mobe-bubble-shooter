@@ -1,0 +1,134 @@
+# MoBe Bubble Shooter
+
+A bubble shooter for Windows with 40 levels in four worlds and an endless mode, written in Rust with [macroquad](https://macroquad.rs).
+
+![A level in MoBe Bubble Shooter](docs/screenshot.png)
+
+## Download
+
+Get the latest `MoBeBubbleShooter-…-windows-x64.exe` from [Releases](https://github.com/MoBeReal/mobe-bubble-shooter/releases). There's nothing to install: put it anywhere and double-click it. Windows may warn about an unknown publisher the first time, because the program isn't digitally signed: choose **More info**, then **Run anyway**.
+
+To build it yourself, install [Rust](https://rustup.rs) and run this in the project folder:
+
+```
+cargo run --release
+```
+
+## How to play
+
+Match three or more of the same colour to pop them. Anything left hanging falls off for bonus points. Each shot that pops nothing uses up one of the dots in the top-right; when they run out, a new row drops in. Don't let the bubbles cross the red line.
+
+| Control | Action |
+|---|---|
+| Mouse | Aim (the dotted line and outline show where the bubble will land) |
+| Mouse wheel | Nudge the aim half a degree per notch, for precise shots |
+| Left / Right arrows (or A / D) | Turn the aim; hold Shift for fine control |
+| Left click, Up, W or Enter | Shoot |
+| Right click / Space | Swap current and next bubble |
+| Esc | Pause (frees the mouse); from the pause screen you can quit to the menu |
+| M | Sound on/off |
+| 1 / 2 / 3 / 0 | *Debug builds only:* load a bomb / rainbow / paint bubble; 0 wins the current level |
+
+While you're playing, the mouse cursor is kept inside the game window so the aim never lets go at the edge. It's released on menus, on the end screen and while paused. Switching to another window (Alt-Tab) pauses the game automatically, so the click that brings you back can't fire a shot by accident.
+
+## Modes
+
+- **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and stones start appearing in new rows after 5,000. Clearing the board gives +1,000 and a fresh set of rows.
+- **Levels**: 40 hand-made levels in four worlds (Basics, Stars, Ice and Fire, Pressure). Each world introduces a new idea and ends with a harder board. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par.
+
+## Scoring
+
+- 10 per popped bubble, plus a big-group bonus of 10 × (size − 3)²
+- 20 per dropped bubble, plus a chain bonus of 5 × (number dropped)²
+- **Combo multiplier**: each shot in a row that clears something adds ×0.5, up to ×3. A miss resets it.
+
+## Level goals
+
+- **Clear the board**: pop or drop every coloured bubble.
+- **Free the stars**: drop every star bubble by cutting it loose (or blast it with a bomb).
+- **Reach a score**: hit the target, or clear the board.
+
+Some levels add pressure:
+- **Shot limit**: lose if you run out of shots.
+- **Ceiling timer**: a new row drops every few seconds instead of after misses.
+
+## Board bubbles
+
+- **Star**: can't be matched; it's freed when it drops. Worth 100 points.
+- **Ice**: a coloured bubble that won't match until a pop right next to it thaws it.
+- **Board bomb**: goes off when anything next to it is destroyed, clearing its neighbours. Bombs set each other off in chains.
+- **Stone**: can't be matched; it falls when cut loose or when a bomb hits it.
+
+## Special bubbles
+
+Clearing 8 or more bubbles with one shot earns a special as your next bubble. There's also a small random chance of being dealt one.
+
+- **Bomb**: clears everything within about two rings, including stones.
+- **Rainbow**: becomes whichever neighbouring colour makes the biggest group.
+- **Paint**: repaints the group it hits in its own colour, then sticks. Good for joining groups.
+
+## Files
+
+| File | What's in it |
+|---|---|
+| `src/config.rs` | Layout, colours and **all tuning knobs** (shot speed, stickiness, springs, specials) |
+| `src/grid.rs` | Hex grid maths, matching, floating detection, collision |
+| `src/game.rs` | Rules: shooting, landing, specials, scoring, rows, difficulty (plus tests) |
+| `src/effects.rs` | Visual-only: particles, wobble springs, score popups, shake |
+| `src/render.rs` | Drawing the background, board, cannon, particles, HUD, menus and overlays |
+| `src/gfx.rs` | Generated bubble sprites, the font, shaders (bloom, shockwave, wobble, vignette, danger glow, rainbow) and the render-to-texture pipeline |
+| `src/platform.rs` | Window focus and keeping the cursor in the window (Windows) |
+| `src/audio.rs` | Sound effects, synthesized in code at start-up (no asset files) |
+| `src/levels.rs` | Loads and checks `assets/levels.txt` (worlds, goals, limits, par) |
+| `src/bot.rs` | Automated test player and balance reports (test builds only) |
+| `src/save.rs` | Best scores, unlocked levels and the sound setting |
+| `src/ui.rs` | Crisp text at any window size, buttons, input |
+
+### Making levels
+
+All levels live in `assets/levels.txt`, a plain text file that's built into the game. The comment at the top of that file explains the format. Each level has a short header (name, goal, misses, shots, timer, par) followed by its board. Board letters:
+- `R G B Y P O`: colours; lowercase is the same colour frozen in ice.
+- `*`: star. `@`: bomb. `#`: stone. `.`: empty.
+
+`cargo test` checks every level: row lengths, every bubble attached to the top, the goal matching the board, and some way to lose.
+
+### Balancing with the test player
+
+`src/bot.rs` is an automated player that uses the real game rules. It tries every landing spot with both bubbles on a copy of the game and picks a good move. It has two skill settings, strong and casual; casual aims less precisely and makes more mistakes.
+
+```
+cargo test --release balance_report -- --ignored --nocapture
+```
+
+This plays every level 24 times at each skill. For each level it reports the win rate, typical and 80th-percentile shots, and suggested par and shot limits. `BOT_RUNS=50` changes the number of runs; `BOT_WORLD=3` checks one world only. `score_curve` shows how points build up on score levels, which helps when choosing targets. The pars and limits in `levels.txt` came from these reports.
+
+### Graphics
+
+- **Smooth edges:** the scene is drawn off-screen at up to 2x resolution and scaled down.
+- **Bubbles:** shaded and glossy, from sprites the game generates when it starts.
+- **Font:** the bundled Fredoka font (`assets/`, SIL Open Font License, licence text included).
+- **Post-processing:** a bloom pass, a shockwave and board wobble, a vignette and a pulsing red danger glow.
+- **Fallback:** if a machine can't compile the shaders, the game falls back to plain drawing and still runs.
+
+Tuning starts in `gfx.rs`: bloom threshold (`BRIGHT`), `bloom_amount`, vignette strength (`COMPOSITE`).
+
+### Icon and console window
+
+- **Console window:** the game runs as a normal Windows app, so no console window opens with it (`windows_subsystem` in `main.rs`).
+- **.exe icon:** `build.rs` embeds `assets/icon/bubble_shooter.ico` into the `.exe`, so it shows in File Explorer and on shortcuts. This uses the Windows resource compiler, which comes with the Visual Studio Build Tools that Rust already relies on. If the compiler is missing, the build still succeeds and prints a warning.
+- **Window icon:** the title bar, taskbar and Alt-Tab icon comes from the `icon_*.rgba` files.
+
+### Save file
+
+- Windows: `%APPDATA%\bubble_shooter\save.txt`
+- macOS/Linux: `~/.local/share/bubble_shooter/save.txt`
+
+Delete it to reset progress.
+
+### Linux note
+
+Sound needs the ALSA development package to build (`sudo apt install libasound2-dev`). Windows and macOS need nothing extra.
+
+## License
+
+[MIT](LICENSE). The bundled Fredoka font has its own licence, in `assets/Fredoka-OFL.txt`.

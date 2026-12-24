@@ -1,0 +1,690 @@
+//! All drawing: background, board, bubbles, specials, cannon, effects, HUD and
+//! the menu screens. Post-processing (bloom, shockwave, vignette) is in gfx.rs.
+
+use crate::config::*;
+use crate::effects::Kind;
+use crate::game::{Ammo, Game, Mode, Status};
+use crate::gfx::{self, PostFx};
+use crate::grid::Cell;
+use crate::levels::{self, Goal};
+use crate::save::SaveData;
+use crate::ui::{self, Input};
+use macroquad::prelude::*;
+
+fn with_alpha(c: Color, a: f32) -> Color {
+    Color::new(c.r, c.g, c.b, c.a * a.clamp(0.0, 1.0))
+}
+
+fn darker(c: Color, k: f32) -> Color {
+    Color::new(c.r * k, c.g * k, c.b * k, c.a)
+}
+
+/// Cheap deterministic pseudo-random number in 0..1 for decoration.
+fn hash(i: u32, salt: u32) -> f32 {
+    let mut h = i.wrapping_mul(374_761_393) ^ salt.wrapping_mul(668_265_263);
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    (h ^ (h >> 16)) as f32 / u32::MAX as f32
+}
+
+// ----- Bubbles -------------------------------------------------------------------
+
+pub fn draw_bubble(pos: Vec2, color: Color, r: f32, alpha: f32) {
+    gfx::ball(pos, r - 0.5, color, alpha, Vec2::ONE);
+}
+
+fn draw_stone(pos: Vec2, r: f32, alpha: f32) {
+    gfx::ball(pos, r - 0.5, STONE, alpha, Vec2::ONE);
+    let crack = with_alpha(darker(STONE, 0.45), alpha * 0.9);
+    let s = r / 20.0;
+    let p = |x: f32, y: f32| pos + vec2(x, y) * s;
+    for (a, b) in [((-9.0, -8.0), (-1.0, 0.0)), ((-1.0, 0.0), (-5.0, 9.0)), ((-1.0, 0.0), (9.0, 3.0)), ((9.0, 3.0), (12.0, -2.0))] {
+        let (a, b) = (p(a.0, a.1), p(b.0, b.1));
+        draw_line(a.x, a.y, b.x, b.y, 2.0 * s, crack);
+    }
+}
+
+pub fn draw_cell(pos: Vec2, cell: Cell, r: f32, alpha: f32) {
+    let t = get_time() as f32;
+    match cell {
+        Cell::Color(k) => draw_bubble(pos, palette(k), r, alpha),
+        Cell::Stone => draw_stone(pos, r, alpha),
+        Cell::Ice(k) => draw_ice(pos, palette(k), r, alpha),
+        Cell::Star => {
+            let pulse = 0.5 + 0.5 * (t * 3.0 + pos.x * 0.05).sin();
+            gfx::glow(pos, r * 2.0, Color::new(1.0, 0.85, 0.35, (0.25 + 0.2 * pulse) * alpha));
+            gfx::ball(pos, r - 0.5, Color::new(1.0, 0.78, 0.22, 1.0), alpha, Vec2::ONE);
+            draw_star(pos + vec2(0.0, r * 0.04), r * 0.62, Color::new(1.0, 1.0, 0.92, 0.95 * alpha), t * 0.6);
+        }
+        Cell::Bomb => {
+            gfx::ball(pos, r - 0.5, Color::new(0.24, 0.2, 0.22, 1.0), alpha, Vec2::ONE);
+            draw_circle_lines(pos.x, pos.y, r * 0.55, r * 0.1, Color::new(1.0, 0.35, 0.25, 0.55 * alpha));
+            let base = pos + vec2(r * 0.28, -r * 0.7);
+            let tip = pos + vec2(r * 0.55, -r * 0.98);
+            draw_line(base.x, base.y, tip.x, tip.y, r * 0.14, Color::new(0.8, 0.66, 0.45, alpha));
+            let flicker = 0.7 + 0.3 * (t * 23.0 + pos.x).sin();
+            gfx::glow(tip, r * 0.7 * flicker, Color::new(1.0, 0.55, 0.15, 0.85 * alpha));
+        }
+        Cell::Empty => {}
+    }
+}
+
+/// A coloured bubble seen through a layer of frost.
+fn draw_ice(pos: Vec2, color: Color, r: f32, alpha: f32) {
+    gfx::ball(pos, r - 0.5, color, alpha, Vec2::ONE);
+    draw_circle(pos.x, pos.y, r - 1.5, Color::new(0.82, 0.93, 1.0, 0.5 * alpha));
+    let line = Color::new(1.0, 1.0, 1.0, 0.75 * alpha);
+    for i in 0..3 {
+        let a = i as f32 * std::f32::consts::PI / 3.0 + 0.3;
+        let d = vec2(a.cos(), a.sin()) * r * 0.5;
+        draw_line(pos.x - d.x, pos.y - d.y, pos.x + d.x, pos.y + d.y, r * 0.08, line);
+    }
+    draw_circle_lines(pos.x, pos.y, r - 1.5, r * 0.1, Color::new(0.9, 0.97, 1.0, 0.85 * alpha));
+    draw_circle(pos.x - r * 0.35, pos.y - r * 0.4, r * 0.16, Color::new(1.0, 1.0, 1.0, 0.7 * alpha));
+}
+
+/// Five-pointed star.
+pub fn draw_star(c: Vec2, r: f32, color: Color, rot: f32) {
+    let pt = |i: usize| {
+        let a = rot - std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+        let rr = if i & 1 == 0 { r } else { r * 0.45 };
+        c + vec2(a.cos(), a.sin()) * rr
+    };
+    for i in 0..10 {
+        draw_triangle(c, pt(i), pt((i + 1) % 10), color);
+    }
+}
+
+/// Three rating stars in a row; `earned` filled, the rest as outlines.
+pub fn draw_rating(c: Vec2, size: f32, earned: u8, scale: [f32; 3]) {
+    for (i, &k) in scale.iter().enumerate() {
+        let p = c + vec2((i as f32 - 1.0) * size * 2.3, if i == 1 { -size * 0.35 } else { 0.0 });
+        let s = size * k;
+        if (i as u8) < earned {
+            gfx::glow(p, s * 2.2, Color::new(1.0, 0.8, 0.3, 0.35));
+            draw_star(p, s * 1.08, Color::new(0.55, 0.35, 0.05, 1.0), 0.0);
+            draw_star(p, s, ACCENT, 0.0);
+        } else {
+            draw_star(p, size, Color::new(1.0, 1.0, 1.0, 0.13), 0.0);
+        }
+    }
+}
+
+fn draw_cell_squash(pos: Vec2, cell: Cell, r: f32, alpha: f32, squash: Vec2) {
+    match cell {
+        Cell::Color(k) => gfx::ball(pos, r - 0.5, palette(k), alpha, squash),
+        other => draw_cell(pos, other, r, alpha),
+    }
+}
+
+pub fn ammo_color(a: Ammo) -> Color {
+    match a {
+        Ammo::Color(k) | Ammo::Paint(k) => palette(k),
+        Ammo::Bomb => ORANGE,
+        Ammo::Rainbow => WHITE,
+    }
+}
+
+pub fn draw_ammo(pos: Vec2, a: Ammo, r: f32, time: f32) {
+    match a {
+        Ammo::Color(k) => draw_bubble(pos, palette(k), r, 1.0),
+        Ammo::Bomb => {
+            gfx::ball(pos, r - 0.5, Color::new(0.25, 0.25, 0.3, 1.0), 1.0, Vec2::ONE);
+            let base = pos + vec2(r * 0.3, -r * 0.72);
+            let tip = pos + vec2(r * 0.62, -r * 1.02);
+            draw_line(base.x, base.y, tip.x, tip.y, r * 0.16, Color::new(0.8, 0.66, 0.45, 1.0));
+            let flicker = 0.75 + 0.25 * (time * 31.0).sin() * (time * 17.0).cos();
+            gfx::glow(tip, r * 0.9 * flicker, Color::new(1.0, 0.6, 0.15, 0.9));
+            draw_circle(tip.x, tip.y, r * 0.13, Color::new(1.0, 0.95, 0.7, 1.0));
+        }
+        Ammo::Rainbow => {
+            gfx::glow(pos, r * 1.9, Color::new(1.0, 1.0, 1.0, 0.18 + 0.08 * (time * 5.0).sin()));
+            gfx::rainbow(pos, r - 0.5, time);
+        }
+        Ammo::Paint(k) => {
+            gfx::glow(pos, r * 1.7, with_alpha(palette(k), 0.35));
+            draw_bubble(pos, palette(k), r, 1.0);
+            let pulse = 0.55 + 0.08 * (time * 6.0).sin();
+            draw_circle_lines(pos.x, pos.y, r * pulse, r * 0.14, WHITE);
+            draw_circle(pos.x, pos.y, r * 0.17, WHITE);
+        }
+    }
+}
+
+// ----- Background ------------------------------------------------------------------
+
+pub fn draw_background(t: f32) {
+    gfx::gradient(Rect::new(0.0, 0.0, VW, VH));
+    // Slowly rising, out-of-focus light blobs.
+    for i in 0..16u32 {
+        let span = VH + 240.0;
+        let speed = 5.0 + hash(i, 1) * 12.0;
+        let y = VH + 120.0 - (t * speed + hash(i, 2) * span) % span;
+        let x = hash(i, 3) * VW + (t * 0.3 + i as f32).sin() * 25.0;
+        let r = 35.0 + hash(i, 4) * 80.0;
+        let col = palette((i % MAX_COLORS as u32) as u8);
+        gfx::glow(vec2(x, y), r, with_alpha(col, 0.05 + 0.05 * hash(i, 5)));
+    }
+}
+
+// ----- Game screen -----------------------------------------------------------------
+
+pub fn draw_game(g: &Game, best: u32) -> PostFx {
+    let t = g.fx.time;
+    draw_background(t);
+    let warn = g.warning();
+    let shake = g.fx.board_offset(warn);
+
+    // How close the stack is to the line (0 = safe, 1 = one row away).
+    let lowest = g
+        .grid
+        .all_cells()
+        .filter(|&(r, c)| g.grid.cells[r][c].occupied())
+        .map(|(r, _)| r)
+        .max()
+        .unwrap_or(0);
+    let danger = if g.status == Status::Playing {
+        ((lowest as f32 - (DEATH_ROW as f32 - 4.0)) / 3.0).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    // Danger line
+    let y = death_line_y();
+    let line_a = 0.3 + danger * (0.4 + 0.3 * (t * 6.0).sin());
+    let mut x = 6.0;
+    while x < VW {
+        draw_line(x, y, x + 12.0, y, 2.5, Color::new(1.0, 0.35, 0.35, line_a));
+        x += 22.0;
+    }
+
+    // Board: shadows first so they never fall on top of other bubbles.
+    for (r, c) in g.grid.all_cells() {
+        if g.grid.cells[r][c].occupied() {
+            gfx::shadow(g.grid.cell_pos(r, c) + g.fx.offset[r][c] + shake + vec2(3.0, 7.0), R * 1.25, 0.7);
+        }
+    }
+    for (r, c) in g.grid.all_cells() {
+        let cell = g.grid.cells[r][c];
+        if cell.occupied() {
+            draw_cell(g.grid.cell_pos(r, c) + g.fx.offset[r][c] + shake, cell, R, 1.0);
+        }
+    }
+
+    // Aim guide and landing ghost
+    if g.status == Status::Playing && g.shot.is_none() {
+        let col = ammo_color(g.current);
+        let n = g.aim_path.len().max(1) as f32;
+        for (i, p) in g.aim_path.iter().enumerate() {
+            let k = i as f32 / n;
+            let a = 0.55 * (1.0 - 0.6 * k);
+            let wave = 1.0 + 0.35 * ((t * 8.0 - i as f32 * 0.5).sin()).max(0.0);
+            draw_circle(p.x, p.y, 2.3 * wave, Color::new(1.0, 1.0, 1.0, a));
+        }
+        if let Some((r, c)) = g.preview {
+            let p = g.grid.cell_pos(r, c) + shake;
+            let pulse = 0.5 + 0.5 * (t * 6.0).sin();
+            gfx::glow(p, R * 1.8, with_alpha(col, 0.25 + 0.15 * pulse));
+            draw_circle(p.x, p.y, R - 2.0, with_alpha(col, 0.18));
+            draw_circle_lines(p.x, p.y, R - 2.0, 2.5, with_alpha(col, 0.6 + 0.3 * pulse));
+            if g.current == Ammo::Bomb {
+                draw_circle_lines(p.x, p.y, BOMB_RADIUS, 2.0, Color::new(1.0, 0.6, 0.2, 0.3 + 0.2 * pulse));
+            }
+        }
+    }
+
+    draw_particles(g, shake);
+
+    // Shot in flight: trail, glow, ball.
+    if let Some(s) = &g.shot {
+        let col = ammo_color(s.ammo);
+        let n = s.trail.len() as f32;
+        for (i, p) in s.trail.iter().enumerate() {
+            let k = (i as f32 + 1.0) / (n + 1.0);
+            draw_circle(p.x, p.y, R * (0.25 + 0.55 * k), with_alpha(col, 0.22 * k));
+        }
+        gfx::glow(s.pos, R * 2.4, with_alpha(col, 0.45));
+        draw_ammo(s.pos, s.ammo, R, t);
+    }
+
+    draw_cannon(g);
+    draw_hud(g, best, warn);
+
+    for p in &g.fx.popups {
+        let a = (p.life * 2.5).min(1.0);
+        if p.big {
+            gfx::glow(p.pos + vec2(0.0, -p.size * 0.35), p.size * 3.2, with_alpha(p.color, 0.18 * a));
+        }
+        ui::text_shadowed(&p.text, p.pos.x, p.pos.y, p.size, p.scale(), with_alpha(p.color, a));
+    }
+
+    ui::text_centered(
+        "Click/Up shoot   Arrows/wheel aim   Space swap   Esc pause",
+        VW / 2.0,
+        VH - 10.0,
+        12.0,
+        Color::new(1.0, 1.0, 1.0, 0.35),
+    );
+
+    PostFx {
+        shock_pos: g.fx.shock_pos,
+        shock_t: g.fx.shock_t,
+        wobble: g.fx.wobble,
+        danger,
+        flash: g.fx.flash,
+    }
+}
+
+fn draw_particles(g: &Game, shake: Vec2) {
+    for p in &g.fx.particles {
+        let k = p.progress();
+        match p.kind {
+            Kind::Spark => {
+                let a = 1.0 - k;
+                draw_circle(p.pos.x, p.pos.y, 1.2 + 2.3 * a, with_alpha(p.tint, a));
+            }
+            Kind::Shard => {
+                let a = if k < 0.6 { 1.0 } else { (1.0 - k) / 0.4 };
+                let s = p.size * (1.0 - 0.4 * k);
+                draw_poly(p.pos.x, p.pos.y, 3, s, p.rot, with_alpha(p.tint, a));
+                draw_poly(p.pos.x, p.pos.y, 3, s * 0.45, p.rot, Color::new(1.0, 1.0, 1.0, 0.5 * a));
+            }
+            Kind::Ring => {
+                let radius = p.size * (1.0 + 1.1 * k.sqrt());
+                draw_circle_lines(p.pos.x, p.pos.y, radius, 1.0 + 3.0 * (1.0 - k), with_alpha(p.tint, 0.85 * (1.0 - k)));
+            }
+            Kind::Flash => {
+                gfx::glow(p.pos, R * 1.8 * p.size, with_alpha(p.tint, 0.9 * (1.0 - k)));
+            }
+            Kind::Fall => {
+                if p.delay > 0.0 {
+                    draw_cell(p.pos + shake, p.look, R, 1.0);
+                } else {
+                    let w = (p.age() * 22.0 + p.rot).sin() * 0.12;
+                    let fade = ((VH - p.pos.y) / 120.0).clamp(0.0, 1.0);
+                    draw_cell_squash(p.pos, p.look, R, fade, vec2(1.0 + w, 1.0 - w));
+                }
+            }
+            Kind::Pop => {
+                if p.delay > 0.0 {
+                    draw_cell(p.pos + shake, p.look, R, 1.0);
+                } else {
+                    // Brief swell and brighten just before the burst.
+                    draw_cell(p.pos + shake, p.look, R * (1.0 + 0.18 * k), 1.0);
+                    gfx::glow(p.pos + shake, R * 1.4, Color::new(1.0, 1.0, 1.0, 0.6 * k));
+                }
+            }
+        }
+    }
+}
+
+fn barrel(start: Vec2, angle: f32, len: f32, width: f32, color: Color) {
+    draw_rectangle_ex(start.x, start.y, len, width, DrawRectangleParams {
+        offset: vec2(0.0, 0.5),
+        rotation: angle,
+        color,
+    });
+}
+
+fn draw_cannon(g: &Game) {
+    let t = g.fx.time;
+    let s = shooter_pos();
+    let dir = g.aim_dir();
+    let angle = dir.y.atan2(dir.x);
+    let perp = vec2(-dir.y, dir.x);
+    let start = s - dir * (g.fx.recoil * 9.0);
+    let len = 66.0;
+
+    gfx::shadow(s + vec2(5.0, 12.0), R + 30.0, 0.8);
+    // Barrel: dark casing, lighter core, a highlight stripe, and a muzzle ring.
+    barrel(start, angle, len, 22.0, Color::new(0.13, 0.16, 0.24, 1.0));
+    barrel(start, angle, len - 2.0, 15.0, Color::new(0.42, 0.5, 0.66, 1.0));
+    barrel(start + perp * -3.5, angle, len - 6.0, 3.5, Color::new(1.0, 1.0, 1.0, 0.28));
+    let tip = start + dir * len;
+    draw_circle(tip.x, tip.y, 12.5, Color::new(0.13, 0.16, 0.24, 1.0));
+    draw_circle(tip.x, tip.y, 9.0, Color::new(0.5, 0.58, 0.74, 1.0));
+    if g.fx.muzzle > 0.0 {
+        let m = g.fx.muzzle;
+        gfx::glow(tip, 34.0 + 20.0 * m, Color::new(1.0, 0.92, 0.7, m));
+    }
+    // Turret body with a socket for the loaded bubble.
+    gfx::ball(s, R + 16.0, Color::new(0.33, 0.39, 0.54, 1.0), 1.0, Vec2::ONE);
+    draw_circle(s.x, s.y, R + 3.0, Color::new(0.07, 0.09, 0.14, 0.9));
+    if g.shot.is_none() && g.status == Status::Playing {
+        draw_ammo(s, g.current, R, t);
+    }
+
+    // Next bubble on a little pedestal.
+    let n = vec2(s.x - 105.0, s.y + 14.0);
+    gfx::shadow(n + vec2(2.0, 6.0), R * 1.2, 0.6);
+    draw_circle(n.x, n.y, R * 0.72 + 5.0, Color::new(0.1, 0.12, 0.19, 0.95));
+    draw_circle_lines(n.x, n.y, R * 0.72 + 5.0, 1.5, Color::new(1.0, 1.0, 1.0, 0.12));
+    draw_ammo(n, g.next, R * 0.72, t);
+    ui::text_centered("Next", n.x, n.y - 27.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.7));
+
+    let special = match g.current {
+        Ammo::Bomb => Some("Bomb"),
+        Ammo::Rainbow => Some("Rainbow"),
+        Ammo::Paint(_) => Some("Paint"),
+        Ammo::Color(_) => None,
+    };
+    if let (Some(name), true) = (special, g.shot.is_none()) {
+        let bob = (t * 4.0).sin() * 2.0;
+        ui::text_shadowed(name, s.x + 108.0, s.y + 8.0 + bob, 20.0, 1.0, ACCENT);
+    }
+}
+
+fn draw_hud(g: &Game, best: u32, warn: bool) {
+    let t = g.fx.time;
+    draw_rectangle(0.0, 0.0, VW, TOP, Color::new(0.03, 0.04, 0.08, 0.7));
+    for i in 0..6 {
+        draw_rectangle(0.0, TOP + i as f32 * 2.0, VW, 2.0, Color::new(0.0, 0.0, 0.0, 0.12 * (1.0 - i as f32 / 6.0)));
+    }
+    draw_line(0.0, TOP, VW, TOP, 1.5, Color::new(1.0, 1.0, 1.0, 0.1));
+
+    // Left: score, best, combo.
+    let score = g.score.to_string();
+    let sw = ui::text_width(&score, 30.0);
+    ui::text_shadowed(&score, 14.0 + sw / 2.0, 32.0, 30.0, 1.0, WHITE);
+    ui::text(&format!("Best {}", best.max(g.score)), 15.0, 49.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
+    if g.streak > 0 && g.status == Status::Playing {
+        let pulse = 1.0 + 0.06 * (t * 7.0).sin();
+        let txt = format!("x{}", g.next_multiplier());
+        ui::text_shadowed(&txt, 22.0 + sw + ui::text_width(&txt, 16.0) / 2.0, 30.0, 16.0, pulse, ACCENT);
+    }
+
+    // Centre: level name and goal.
+    let (label, goal) = match g.mode {
+        Mode::Endless => ("Endless".to_string(), String::new()),
+        Mode::Level(i) => {
+            let name = format!("{}  {}", levels::label(i), levels::all()[i].name);
+            let goal = match g.goal {
+                Goal::Clear => "Clear the board".to_string(),
+                Goal::Stars => format!("Free the stars  {} / {}", g.stars_freed, g.stars_total),
+                Goal::Score(n) => format!("Score {} / {}", g.score.min(n), n),
+            };
+            (name, goal)
+        }
+    };
+    ui::text_centered(&label, VW / 2.0, 23.0, 16.0, Color::new(1.0, 1.0, 1.0, 0.8));
+    if !goal.is_empty() {
+        if g.goal == Goal::Stars {
+            let w = ui::text_width(&goal, 14.0);
+            draw_star(vec2(VW / 2.0 - w / 2.0 - 10.0, 40.0), 7.0, ACCENT, 0.0);
+        }
+        ui::text_centered(&goal, VW / 2.0, 45.0, 14.0, ACCENT);
+    }
+
+    // Right: what drops the next row (misses or timer).
+    let flash = warn && (t * 8.0).sin() > 0.0;
+    let col = if warn {
+        if flash { Color::new(1.0, 0.25, 0.25, 1.0) } else { Color::new(1.0, 0.55, 0.55, 1.0) }
+    } else {
+        Color::new(0.85, 0.9, 1.0, 1.0)
+    };
+    let caption = if warn { col } else { Color::new(1.0, 1.0, 1.0, 0.5) };
+    if g.drop_every > 0.0 {
+        let left = (g.drop_every - g.drop_clock).max(0.0);
+        ui::text_right(&format!("Row drop in {:.0}s", left.ceil()), VW - 14.0, 21.0, 13.0, caption);
+        let bar = Rect::new(VW - 104.0, 33.0, 90.0, 8.0);
+        ui::rounded_rect(bar, 4.0, Color::new(1.0, 1.0, 1.0, 0.12));
+        let k = (left / g.drop_every).clamp(0.0, 1.0);
+        if k > 0.02 {
+            ui::rounded_rect(Rect::new(bar.x, bar.y, bar.w * k, bar.h), 4.0, col);
+        }
+    } else if g.misses_per_row > 0 {
+        let left = g.misses_per_row.saturating_sub(g.misses);
+        ui::text_right("New row in", VW - 14.0, 21.0, 13.0, caption);
+        for i in 0..g.misses_per_row {
+            let p = vec2(VW - 20.0 - i as f32 * 13.0, 38.0);
+            if i < left {
+                if warn {
+                    gfx::glow(p, 12.0, with_alpha(col, 0.5));
+                }
+                gfx::ball(p, 5.0, col, 1.0, Vec2::ONE);
+            } else {
+                draw_circle_lines(p.x, p.y, 4.5, 1.2, Color::new(1.0, 1.0, 1.0, 0.2));
+            }
+        }
+    }
+
+    // Shots left, beside the cannon.
+    if let Some(n) = g.shots_left {
+        let p = vec2(shooter_pos().x + 112.0, shooter_pos().y + 22.0);
+        let low = n <= 3;
+        let c = if low && (t * 6.0).sin() > 0.0 { Color::new(1.0, 0.35, 0.3, 1.0) } else { WHITE };
+        ui::text_shadowed(&n.to_string(), p.x, p.y, 30.0, 1.0, c);
+        ui::text_centered("shots left", p.x, p.y + 17.0, 12.0, Color::new(1.0, 1.0, 1.0, 0.55));
+    }
+}
+
+fn dim(alpha: f32) {
+    draw_rectangle(0.0, 0.0, VW, VH, Color::new(0.01, 0.015, 0.04, alpha));
+}
+
+pub enum EndAction {
+    Next,
+    Retry,
+    Menu,
+}
+
+pub fn end_overlay(g: &Game, new_best: bool, input: &Input) -> Option<EndAction> {
+    let age = g.end_timer - END_SCREEN_DELAY;
+    let fade = (age * 4.0).clamp(0.0, 1.0);
+    dim(0.6 * fade);
+    let slide = (1.0 - fade).powi(3) * 40.0;
+    let won = g.status == Status::Won;
+    let rated = won && matches!(g.mode, Mode::Level(_));
+    let extra = if rated { 46.0 } else { 0.0 };
+    let panel = Rect::new(50.0, 190.0 + slide, VW - 100.0, 330.0 + extra);
+    ui::card(panel, 18.0, PANEL);
+
+    let last_level = matches!(g.mode, Mode::Level(i) if i + 1 == levels::all().len());
+    let (title, color) = match (g.status, g.mode, g.loss) {
+        (Status::Won, _, _) if last_level => ("All levels beaten!", ACCENT),
+        (Status::Won, _, _) => ("Level complete!", ACCENT),
+        (_, Mode::Endless, _) => ("Game over", WHITE),
+        (_, _, Some(crate::game::Loss::OutOfShots)) => ("Out of shots!", WHITE),
+        _ => ("Out of room!", WHITE),
+    };
+    let pop = 1.0 - (-age * 10.0).exp() * (age * 20.0).cos() * 0.5;
+    let mut y = 252.0 + slide;
+    ui::text_shadowed(title, VW / 2.0, y, 36.0, pop, color);
+    if rated {
+        // Stars pop in one after another.
+        let s = |i: usize| {
+            let a = (age - 0.25 - i as f32 * 0.22).max(0.0);
+            if a <= 0.0 { 0.0 } else { 1.0 - (-a * 12.0).exp() * (a * 22.0).cos() }
+        };
+        let shown = (0..3).filter(|&i| s(i) > 0.0 && (i as u8) < g.rating).count() as u8;
+        draw_rating(vec2(VW / 2.0, y + 40.0), 17.0, shown, [s(0).max(1.0e-3), s(1).max(1.0e-3), s(2).max(1.0e-3)]);
+        y += extra;
+    }
+    ui::text_shadowed(&format!("Score {}", g.score), VW / 2.0, y + 50.0, 28.0, 1.0, WHITE);
+    if new_best {
+        let shine = 0.8 + 0.2 * (g.end_timer * 6.0).sin();
+        gfx::glow(vec2(VW / 2.0, y + 76.0), 70.0, with_alpha(ACCENT, 0.25));
+        ui::text_shadowed("New best!", VW / 2.0, y + 83.0, 21.0, shine.max(0.9), ACCENT);
+    }
+
+    let b1 = Rect::new(VW / 2.0 - 120.0, y + 112.0, 240.0, 50.0);
+    let b2 = Rect::new(VW / 2.0 - 120.0, y + 176.0, 240.0, 50.0);
+    let won_more = won && !last_level && g.mode != Mode::Endless;
+    if won_more {
+        if ui::button(b1, "Next level", 22.0, input, true) {
+            return Some(EndAction::Next);
+        }
+    } else if ui::button(b1, if won { "Play again" } else { "Try again" }, 22.0, input, true) {
+        return Some(EndAction::Retry);
+    }
+    if ui::button(b2, "Menu", 22.0, input, true) {
+        return Some(EndAction::Menu);
+    }
+    None
+}
+
+pub enum PauseAction {
+    Resume,
+    Menu,
+}
+
+pub fn pause_overlay(input: &Input) -> Option<PauseAction> {
+    dim(0.6);
+    let panel = Rect::new(70.0, 230.0, VW - 140.0, 250.0);
+    ui::card(panel, 18.0, PANEL);
+    ui::text_shadowed("Paused", VW / 2.0, 285.0, 38.0, 1.0, WHITE);
+    ui::text_centered("Mouse released. Esc or Resume to continue.", VW / 2.0, 314.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.55));
+    let b1 = Rect::new(VW / 2.0 - 110.0, 338.0, 220.0, 50.0);
+    let b2 = Rect::new(VW / 2.0 - 110.0, 402.0, 220.0, 50.0);
+    if ui::button(b1, "Resume", 22.0, input, true) {
+        return Some(PauseAction::Resume);
+    }
+    if ui::button(b2, "Quit to menu", 22.0, input, true) {
+        return Some(PauseAction::Menu);
+    }
+    None
+}
+
+// ----- Menus ---------------------------------------------------------------------
+
+pub enum MenuAction {
+    Endless,
+    Levels,
+    Sound,
+    Quit,
+}
+
+pub fn menu(save: &SaveData, muted: bool, input: &Input) -> Option<MenuAction> {
+    let t = get_time() as f32;
+    draw_background(t);
+
+    // A bobbing bubble ceiling for decoration.
+    let pos = |r: usize, c: usize| {
+        vec2(
+            R + c as f32 * 2.0 * R + if r % 2 == 1 { R } else { 0.0 },
+            24.0 + R + r as f32 * ROW_H + (t * 1.6 + c as f32 * 0.5 + r as f32).sin() * 2.5,
+        )
+    };
+    let len = |r: usize| if r % 2 == 1 { COLS - 1 } else { COLS };
+    for r in 0..4usize {
+        for c in 0..len(r) {
+            gfx::shadow(pos(r, c) + vec2(3.0, 7.0), R * 1.25, 0.6);
+        }
+    }
+    for r in 0..4usize {
+        for c in 0..len(r) {
+            let k = ((r * 5 + c * 3 + c / 4) % MAX_COLORS) as u8;
+            draw_bubble(pos(r, c), palette(k), R, if r == 3 { 0.55 } else { 1.0 });
+        }
+    }
+
+    let bob = (t * 1.8).sin() * 3.0;
+    gfx::glow(vec2(VW / 2.0, 238.0 + bob), 190.0, Color::new(0.45, 0.6, 1.0, 0.16));
+    ui::text_shadowed("Bubble Shooter", VW / 2.0, 255.0 + bob, 54.0, 1.0, WHITE);
+    ui::text_centered("Match three. Drop the rest.", VW / 2.0, 288.0, 17.0, Color::new(1.0, 1.0, 1.0, 0.6));
+
+    let w = 260.0;
+    let x = VW / 2.0 - w / 2.0;
+    let sub = Color::new(1.0, 1.0, 1.0, 0.5);
+    let mut action = None;
+    if ui::button(Rect::new(x, 320.0, w, 56.0), "Endless", 26.0, input, true) {
+        action = Some(MenuAction::Endless);
+    }
+    ui::text_centered(&format!("Best {}", save.endless_best), VW / 2.0, 395.0, 14.0, sub);
+    if ui::button(Rect::new(x, 406.0, w, 56.0), "Levels", 26.0, input, true) {
+        action = Some(MenuAction::Levels);
+    }
+    let total_stars: u32 = save.level_stars.iter().map(|&s| s as u32).sum();
+    ui::text_centered(
+        &format!("{} of {} unlocked  -  {} / {} stars", save.unlocked, levels::all().len(), total_stars, levels::all().len() * 3),
+        VW / 2.0,
+        481.0,
+        14.0,
+        sub,
+    );
+    let sound = if muted { "Sound: Off" } else { "Sound: On" };
+    if ui::button(Rect::new(x, 494.0, w, 46.0), sound, 20.0, input, true) {
+        action = Some(MenuAction::Sound);
+    }
+    if ui::button(Rect::new(x, 556.0, w, 46.0), "Quit", 20.0, input, true) {
+        action = Some(MenuAction::Quit);
+    }
+    action
+}
+
+pub enum LevelAction {
+    Play(usize),
+    Page(usize),
+    Back,
+}
+
+/// One page per world: ten level tiles with their stars, plus page arrows.
+pub fn level_select(save: &SaveData, page: usize, input: &Input) -> Option<LevelAction> {
+    let t = get_time() as f32;
+    draw_background(t);
+    let worlds = levels::worlds();
+    let world = &worlds[page];
+    let all = levels::all();
+
+    let earned: u32 = (world.first..world.first + world.count).map(|i| save.level_stars[i] as u32).sum();
+    ui::text_centered(&format!("World {} of {}", page + 1, worlds.len()), VW / 2.0, 40.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.5));
+    ui::text_shadowed(&world.name, VW / 2.0, 78.0, 38.0, 1.0, WHITE);
+    ui::text_centered(&world.blurb, VW / 2.0, 102.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.6));
+    draw_star(vec2(VW / 2.0 - 34.0, 121.0), 8.0, ACCENT, 0.0);
+    ui::text(&format!("{} / {}", earned, world.count * 3), VW / 2.0 - 20.0, 127.0, 15.0, ACCENT);
+
+    let (w, h, gap) = (130.0, 96.0, 20.0);
+    let x0 = (VW - (3.0 * w + 2.0 * gap)) / 2.0;
+    let mut action = None;
+    for j in 0..world.count {
+        let i = world.first + j;
+        let level = &all[i];
+        let (col, row) = (j % 3, j / 3);
+        let mut x = x0 + col as f32 * (w + gap);
+        if j == world.count - 1 && world.count % 3 == 1 {
+            x = (VW - w) / 2.0; // centre a lone last tile
+        }
+        let open = i < save.unlocked;
+        let rect = Rect::new(x, 145.0 + row as f32 * (h + 12.0), w, h);
+        let hover = open && rect.contains(input.mouse);
+        let lift = if hover { -3.0 } else { 0.0 };
+        let r = Rect::new(rect.x, rect.y + lift, w, h);
+        let bg = match (open, hover) {
+            (false, _) => Color::new(0.1, 0.12, 0.18, 0.9),
+            (true, true) => Color::new(0.36, 0.47, 0.78, 1.0),
+            (true, false) => Color::new(0.22, 0.29, 0.48, 1.0),
+        };
+        ui::card(r, 14.0, bg);
+        let cx = r.x + w / 2.0;
+        let fg = if open { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.28) };
+        ui::text_shadowed(&levels::label(i), cx, r.y + 34.0, 26.0, 1.0, fg);
+        ui::text_centered(&level.name, cx, r.y + 54.0, 13.0, with_alpha(fg, 0.85));
+        if open {
+            draw_rating(vec2(cx, r.y + 76.0), 8.0, save.level_stars[i], [1.0; 3]);
+        } else {
+            ui::text_centered("Locked", cx, r.y + 80.0, 12.0, Color::new(1.0, 1.0, 1.0, 0.28));
+        }
+        if hover && input.left {
+            action = Some(LevelAction::Play(i));
+        }
+    }
+
+    // Page arrows
+    let y = 600.0;
+    if page > 0 && ui::button(Rect::new(30.0, y, 70.0, 48.0), "<", 26.0, input, true) {
+        action = Some(LevelAction::Page(page - 1));
+    }
+    let next_open = page + 1 < worlds.len() && worlds[page + 1].first < save.unlocked;
+    if page + 1 < worlds.len() && ui::button(Rect::new(VW - 100.0, y, 70.0, 48.0), ">", 26.0, input, next_open) {
+        action = Some(LevelAction::Page(page + 1));
+    }
+    if ui::button(Rect::new(VW / 2.0 - 90.0, y, 180.0, 48.0), "Back", 22.0, input, true) {
+        action = Some(LevelAction::Back);
+    }
+    if is_key_pressed(KeyCode::Left) && page > 0 {
+        action = Some(LevelAction::Page(page - 1));
+    }
+    if is_key_pressed(KeyCode::Right) && next_open {
+        action = Some(LevelAction::Page(page + 1));
+    }
+    action
+}

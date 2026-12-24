@@ -1,0 +1,933 @@
+//! Game rules: shooting, landing, matching, specials, ice, stars, board bombs,
+//! goals, scoring, rows, shot limits, timers, win/lose.
+
+use crate::audio::{Audio, Sfx};
+use crate::config::*;
+use crate::effects::Effects;
+use crate::grid::{Cell, Grid};
+use crate::levels::{self, Goal};
+use crate::ui::Input;
+use macroquad::prelude::*;
+use std::f32::consts::PI;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mode {
+    Endless,
+    Level(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Status {
+    Playing,
+    Won,
+    Lost,
+}
+
+/// Why a game was lost, for the end screen.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Loss {
+    OutOfRoom,
+    OutOfShots,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Ammo {
+    Color(u8),
+    /// Clears everything (stones included) within about two rings.
+    Bomb,
+    /// Becomes whichever neighbouring colour makes the biggest group.
+    Rainbow,
+    /// Repaints the group it hits in its own colour, then sticks like a normal bubble.
+    Paint(u8),
+}
+
+#[derive(Clone)]
+pub struct Shot {
+    pub pos: Vec2,
+    pub dir: Vec2,
+    pub ammo: Ammo,
+    /// Recent positions, newest last, for the motion trail.
+    pub trail: Vec<Vec2>,
+}
+
+#[derive(Clone)]
+pub struct Game {
+    pub mode: Mode,
+    pub goal: Goal,
+    pub grid: Grid,
+    pub fx: Effects,
+    pub current: Ammo,
+    pub next: Ammo,
+    pub angle: f32,
+    pub shot: Option<Shot>,
+    pub score: u32,
+    pub misses: u32,
+    /// Non-popping shots before a new row; 0 = never.
+    pub misses_per_row: u32,
+    /// Shots remaining when the level has a limit.
+    pub shots_left: Option<u32>,
+    /// Seconds between ceiling drops (0 = off) and time since the last one.
+    pub drop_every: f32,
+    pub drop_clock: f32,
+    /// Consecutive shots that cleared something.
+    pub streak: u32,
+    /// Endless mode: how many colours new rows may use.
+    pub colors: u8,
+    pub shots: u32,
+    pub stars_total: usize,
+    pub stars_freed: usize,
+    pub status: Status,
+    pub loss: Option<Loss>,
+    /// Stars earned (1-3) once a level is won.
+    pub rating: u8,
+    pub end_timer: f32,
+    /// Where the current aim would land, and dots along the way.
+    pub preview: Option<(usize, usize)>,
+    pub aim_path: Vec<Vec2>,
+    warned: bool,
+    last_mouse: Vec2,
+}
+
+fn pick_from(colors: &[u8]) -> u8 {
+    colors[rnd(colors.len())]
+}
+
+/// Moves a point along `dir`, bouncing off the side walls.
+pub fn advance(pos: &mut Vec2, dir: &mut Vec2, dist: f32) {
+    *pos += *dir * dist;
+    if pos.x < R {
+        pos.x = 2.0 * R - pos.x;
+        dir.x = dir.x.abs();
+    }
+    if pos.x > VW - R {
+        pos.x = 2.0 * (VW - R) - pos.x;
+        dir.x = -dir.x.abs();
+    }
+}
+
+pub fn dir_of(angle: f32) -> Vec2 {
+    vec2(angle.cos(), -angle.sin())
+}
+
+impl Game {
+    pub fn new(mode: Mode) -> Self {
+        let mut game = Game {
+            mode,
+            goal: Goal::Clear,
+            grid: Grid::empty(),
+            fx: Effects::new(),
+            current: Ammo::Color(0),
+            next: Ammo::Color(0),
+            angle: PI / 2.0,
+            shot: None,
+            score: 0,
+            misses: 0,
+            misses_per_row: 6,
+            shots_left: None,
+            drop_every: 0.0,
+            drop_clock: 0.0,
+            streak: 0,
+            colors: MAX_COLORS as u8,
+            shots: 0,
+            stars_total: 0,
+            stars_freed: 0,
+            status: Status::Playing,
+            loss: None,
+            rating: 0,
+            end_timer: 0.0,
+            preview: None,
+            aim_path: Vec::new(),
+            warned: false,
+            last_mouse: Vec2::ZERO,
+        };
+        match mode {
+            Mode::Endless => {
+                for r in 0..6 {
+                    for c in 0..game.grid.row_len(r) {
+                        game.grid.cells[r][c] = Cell::Color(rnd(4) as u8);
+                    }
+                }
+                game.colors = 4;
+            }
+            Mode::Level(i) => {
+                let level = &levels::all()[i];
+                game.grid = level.grid().unwrap_or_else(|e| panic!("level {} is malformed: {e}", i + 1));
+                game.goal = level.goal;
+                game.misses_per_row = level.misses;
+                game.shots_left = level.shots;
+                game.drop_every = level.timer;
+                game.stars_total = game.grid.count(|c| c == Cell::Star);
+            }
+        }
+        game.current = Ammo::Color(game.pick_color());
+        game.next = Ammo::Color(game.pick_color());
+        game
+    }
+
+    // ----- Small helpers -------------------------------------------------------
+
+    pub fn aim_dir(&self) -> Vec2 {
+        dir_of(self.angle)
+    }
+
+    /// True when a new row is about to drop (next miss, or under 3 s on the timer).
+    pub fn warning(&self) -> bool {
+        self.status == Status::Playing
+            && ((self.misses_per_row > 0 && self.misses + 1 >= self.misses_per_row)
+                || (self.drop_every > 0.0 && self.drop_every - self.drop_clock < 3.0))
+    }
+
+    /// Score multiplier the next clearing shot would get.
+    pub fn next_multiplier(&self) -> f32 {
+        (1.0 + self.streak as f32 * 0.5).min(3.0)
+    }
+
+    pub fn stars_left(&self) -> usize {
+        self.grid.count(|c| c == Cell::Star)
+    }
+
+    /// Deals only colours still on the board, so every bubble is useful.
+    fn pick_color(&self) -> u8 {
+        let present = self.grid.colors_present();
+        if present.is_empty() {
+            rnd(self.colors as usize) as u8
+        } else {
+            pick_from(&present)
+        }
+    }
+
+    fn random_special(&self) -> Ammo {
+        match rnd(3) {
+            0 => Ammo::Bomb,
+            1 => Ammo::Rainbow,
+            _ => Ammo::Paint(self.pick_color()),
+        }
+    }
+
+    fn deal(&self) -> Ammo {
+        if self.shots > 5 && chance(SPECIAL_CHANCE) {
+            self.random_special()
+        } else {
+            Ammo::Color(self.pick_color())
+        }
+    }
+
+    /// Uses up the loaded bubble and loads the next one.
+    fn take_ammo(&mut self) -> Ammo {
+        let ammo = self.current;
+        self.current = self.next;
+        self.next = self.deal();
+        self.shots += 1;
+        if let Some(s) = &mut self.shots_left {
+            *s = s.saturating_sub(1);
+        }
+        ammo
+    }
+
+    pub fn swap(&mut self) {
+        std::mem::swap(&mut self.current, &mut self.next);
+    }
+
+    /// Where a shot at `angle` would come to rest (before snapping to a cell).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn trace(&self, angle: f32) -> Option<Vec2> {
+        let mut pos = shooter_pos();
+        let mut dir = dir_of(angle);
+        for _ in 0..450 {
+            advance(&mut pos, &mut dir, 4.0);
+            if self.grid.hits(pos) {
+                return Some(pos);
+            }
+        }
+        None
+    }
+
+    /// Fires at `angle` and resolves the shot immediately (no flight). Used by
+    /// the automated test player.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn shoot_instant(&mut self, angle: f32, audio: &Audio) {
+        self.angle = angle.clamp(MIN_ANGLE, PI - MIN_ANGLE);
+        let ammo = self.take_ammo();
+        if let Some(p) = self.trace(self.angle) {
+            self.land(p, ammo, audio);
+        }
+    }
+
+    // ----- Per-frame update ----------------------------------------------------
+
+    pub fn update(&mut self, input: &Input, audio: &Audio, dt: f32) {
+        for s in self.fx.update(dt) {
+            audio.play(s);
+        }
+        if self.status != Status::Playing {
+            self.end_timer += dt;
+            return;
+        }
+
+        // Aim. The mouse takes over whenever it moves; arrow keys (Shift for
+        // fine control) and the mouse wheel nudge the angle for precise shots.
+        if input.mouse.distance(self.last_mouse) > 0.5 {
+            let d = input.mouse - shooter_pos();
+            let mut a = (-d.y).atan2(d.x);
+            if a < 0.0 {
+                a = if d.x < 0.0 { PI - MIN_ANGLE } else { MIN_ANGLE };
+            }
+            self.angle = a;
+        }
+        self.last_mouse = input.mouse;
+        let mut turn = 0.0;
+        if is_key_down(KeyCode::Left) || is_key_down(KeyCode::A) {
+            turn += 1.0;
+        }
+        if is_key_down(KeyCode::Right) || is_key_down(KeyCode::D) {
+            turn -= 1.0;
+        }
+        let fine = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+        self.angle += turn * if fine { KEY_AIM_FINE } else { KEY_AIM_SPEED } * dt;
+        let wheel = mouse_wheel().1;
+        if wheel != 0.0 {
+            self.angle += wheel.signum() * WHEEL_AIM_STEP;
+        }
+        self.angle = self.angle.clamp(MIN_ANGLE, PI - MIN_ANGLE);
+        self.compute_preview();
+
+        // Debug builds only: 1 / 2 / 3 load a bomb / rainbow / paint bubble; 0 wins.
+        #[cfg(debug_assertions)]
+        if self.shot.is_none() {
+            if is_key_pressed(KeyCode::Key1) {
+                self.current = Ammo::Bomb;
+            } else if is_key_pressed(KeyCode::Key2) {
+                self.current = Ammo::Rainbow;
+            } else if is_key_pressed(KeyCode::Key3) {
+                self.current = Ammo::Paint(self.pick_color());
+            }
+            if is_key_pressed(KeyCode::Key0) && self.mode != Mode::Endless {
+                self.win(audio); // debug: finish the level to test the end screen
+                return;
+            }
+        }
+
+        self.tick(dt, audio);
+        if self.status != Status::Playing {
+            return;
+        }
+
+        let warn = self.warning();
+        if warn && !self.warned {
+            audio.play(Sfx::Warning);
+        }
+        self.warned = warn;
+
+        if self.shot.is_none() {
+            let fire = input.left
+                || is_key_pressed(KeyCode::Up)
+                || is_key_pressed(KeyCode::W)
+                || is_key_pressed(KeyCode::Enter);
+            if fire {
+                let ammo = self.take_ammo();
+                self.shot = Some(Shot { pos: shooter_pos(), dir: self.aim_dir(), ammo, trail: Vec::new() });
+                self.fx.recoil = 1.0;
+                self.fx.muzzle = 1.0;
+                audio.play(Sfx::Shoot);
+            } else if input.right || is_key_pressed(KeyCode::Space) {
+                self.swap();
+                audio.play(Sfx::Click);
+            }
+        }
+
+        // Move the shot in small steps so it can't tunnel through bubbles.
+        if let Some(mut shot) = self.shot.take() {
+            let total = SHOT_SPEED * dt;
+            let steps = (total / (R * 0.4)).ceil().max(1.0) as usize;
+            let step = total / steps as f32;
+            shot.trail.push(shot.pos);
+            if shot.trail.len() > 10 {
+                shot.trail.remove(0);
+            }
+            let mut landed = false;
+            for _ in 0..steps {
+                advance(&mut shot.pos, &mut shot.dir, step);
+                if self.grid.hits(shot.pos) {
+                    landed = true;
+                    break;
+                }
+            }
+            if landed {
+                self.land(shot.pos, shot.ammo, audio);
+            } else {
+                self.shot = Some(shot);
+            }
+        }
+    }
+
+    /// Advances the ceiling timer (levels with `timer:`).
+    pub fn tick(&mut self, dt: f32, audio: &Audio) {
+        if self.drop_every <= 0.0 || self.status != Status::Playing {
+            return;
+        }
+        self.drop_clock += dt;
+        if self.drop_clock >= self.drop_every {
+            self.drop_clock = 0.0;
+            self.add_row(audio);
+            if self.grid.reached_death_row() {
+                self.lose(Loss::OutOfRoom, audio);
+            }
+        }
+    }
+
+    /// Traces the aim (with bounces) to find the landing cell and guide dots.
+    fn compute_preview(&mut self) {
+        self.aim_path.clear();
+        self.preview = None;
+        let mut pos = shooter_pos();
+        let mut dir = self.aim_dir();
+        for i in 0..450 {
+            advance(&mut pos, &mut dir, 4.0);
+            if self.grid.hits(pos) {
+                self.preview = self.grid.snap_cell(pos);
+                return;
+            }
+            if i > 8 && i % 5 == 0 {
+                self.aim_path.push(pos);
+            }
+        }
+    }
+
+    // ----- Landing and resolution ------------------------------------------------
+
+    pub fn land(&mut self, pos: Vec2, ammo: Ammo, audio: &Audio) {
+        let Some((r, c)) = self.grid.snap_cell(pos) else { return };
+        let cp = self.grid.cell_pos(r, c);
+        audio.play(Sfx::Land);
+
+        let mut cleared: Vec<(usize, usize)> = Vec::new();
+        match ammo {
+            Ammo::Bomb => {
+                cleared = self.cells_within(cp, BOMB_RADIUS);
+                audio.play(Sfx::Bomb);
+                self.fx.explosion(cp);
+            }
+            Ammo::Color(k) => self.place(r, c, k, pos),
+            Ammo::Rainbow => {
+                let k = self.rainbow_color(r, c);
+                self.place(r, c, k, pos);
+                for i in 0..MAX_COLORS as u8 {
+                    self.fx.sparks(cp, palette(i), 3);
+                }
+                audio.play(Sfx::Paint);
+            }
+            Ammo::Paint(k) => {
+                let target = self
+                    .grid
+                    .neighbors(r, c)
+                    .into_iter()
+                    .filter(|&(nr, nc)| matches!(self.grid.cells[nr][nc], Cell::Color(_)))
+                    .min_by(|a, b| {
+                        let da = self.grid.cell_pos(a.0, a.1).distance(pos);
+                        let db = self.grid.cell_pos(b.0, b.1).distance(pos);
+                        da.total_cmp(&db)
+                    });
+                if let Some((tr, tc)) = target {
+                    for (gr, gc) in self.grid.group(tr, tc) {
+                        self.grid.cells[gr][gc] = Cell::Color(k);
+                        self.fx.sparks(self.grid.cell_pos(gr, gc), palette(k), 2);
+                    }
+                }
+                self.place(r, c, k, pos);
+                audio.play(Sfx::Paint);
+            }
+        }
+        self.fx.bump(&self.grid, cp, if ammo == Ammo::Bomb { 2.5 } else { 1.0 });
+
+        if ammo != Ammo::Bomb {
+            let group = self.grid.group(r, c);
+            if group.len() >= 3 {
+                cleared = group;
+            }
+        }
+
+        if cleared.is_empty() {
+            self.streak = 0;
+            if self.misses_per_row > 0 {
+                self.misses += 1;
+                if self.misses >= self.misses_per_row {
+                    self.misses = 0;
+                    self.add_row(audio);
+                }
+            }
+        } else {
+            self.clear(cleared, cp, audio);
+        }
+        self.after_move(audio);
+    }
+
+    fn cells_within(&self, centre: Vec2, radius: f32) -> Vec<(usize, usize)> {
+        self.grid
+            .all_cells()
+            .filter(|&(r, c)| self.grid.cells[r][c].occupied() && self.grid.cell_pos(r, c).distance(centre) <= radius)
+            .collect()
+    }
+
+    fn place(&mut self, r: usize, c: usize, k: u8, impact: Vec2) {
+        self.grid.cells[r][c] = Cell::Color(k);
+        let from = impact - self.grid.cell_pos(r, c);
+        self.fx.settle(r, c, from);
+    }
+
+    /// Neighbouring colour that would form the largest group from (r, c).
+    fn rainbow_color(&mut self, r: usize, c: usize) -> u8 {
+        let mut best: Option<(u8, usize)> = None;
+        let mut tried = Vec::new();
+        for (nr, nc) in self.grid.neighbors(r, c) {
+            if let Cell::Color(k) = self.grid.cells[nr][nc] {
+                if tried.contains(&k) {
+                    continue;
+                }
+                tried.push(k);
+                self.grid.cells[r][c] = Cell::Color(k);
+                let n = self.grid.group(r, c).len();
+                self.grid.cells[r][c] = Cell::Empty;
+                if best.is_none_or(|b| n > b.1) {
+                    best = Some((k, n));
+                }
+            }
+        }
+        best.map(|b| b.0).unwrap_or_else(|| self.pick_color())
+    }
+
+    /// Resolves a successful shot. `seed` (a matched group or a bomb blast) is
+    /// destroyed; board bombs next to anything destroyed go off in a chain; ice
+    /// next to the destruction thaws; then anything left hanging drops.
+    fn clear(&mut self, seed: Vec<(usize, usize)>, impact: Vec2, audio: &Audio) {
+        let mut doomed = [[false; COLS]; ROWS];
+        let mut order: Vec<(usize, usize)> = Vec::new();
+        let mut blasts: Vec<Vec2> = Vec::new();
+        let mut queue = seed;
+        while let Some((r, c)) = queue.pop() {
+            if doomed[r][c] || !self.grid.cells[r][c].occupied() {
+                continue;
+            }
+            doomed[r][c] = true;
+            order.push((r, c));
+            if self.grid.cells[r][c] == Cell::Bomb {
+                let p = self.grid.cell_pos(r, c);
+                blasts.push(p);
+                queue.extend(self.cells_within(p, BOARD_BOMB_RADIUS));
+            }
+            for (nr, nc) in self.grid.neighbors(r, c) {
+                if self.grid.cells[nr][nc] == Cell::Bomb && !doomed[nr][nc] {
+                    queue.push((nr, nc));
+                }
+            }
+        }
+
+        // Thaw ice touching the destruction (ice inside a blast is destroyed instead).
+        let mut thawed = Vec::new();
+        for &(r, c) in &order {
+            for (nr, nc) in self.grid.neighbors(r, c) {
+                if let Cell::Ice(k) = self.grid.cells[nr][nc] {
+                    if !doomed[nr][nc] {
+                        self.grid.cells[nr][nc] = Cell::Color(k);
+                        thawed.push((nr, nc));
+                    }
+                }
+            }
+        }
+        for &(r, c) in &thawed {
+            self.fx.thaw(self.grid.cell_pos(r, c));
+        }
+        if !thawed.is_empty() {
+            audio.play(Sfx::Crack);
+        }
+        for (i, &p) in blasts.iter().enumerate() {
+            self.fx.blast(p, i as f32 * 0.08);
+        }
+        if !blasts.is_empty() {
+            audio.play(Sfx::Bomb);
+        }
+
+        let dist = |g: &Grid, &(r, c): &(usize, usize)| g.cell_pos(r, c).distance(impact);
+        order.sort_by(|a, b| dist(&self.grid, a).total_cmp(&dist(&self.grid, b)));
+
+        let mut stars = 0;
+        for (i, &(r, c)) in order.iter().enumerate() {
+            let look = self.grid.cells[r][c];
+            stars += (look == Cell::Star) as usize;
+            let p = self.grid.cell_pos(r, c) + self.fx.offset[r][c];
+            self.grid.cells[r][c] = Cell::Empty;
+            self.fx.clear_cell(r, c);
+            self.fx.pop(p, look, i as f32 * POP_STAGGER, Some(Sfx::Pop(i.min(255) as u8)));
+        }
+        let pop_end = order.len() as f32 * POP_STAGGER;
+
+        let dropped = self.grid.floating();
+        for (i, &(r, c)) in dropped.iter().enumerate() {
+            let look = self.grid.cells[r][c];
+            stars += (look == Cell::Star) as usize;
+            let p = self.grid.cell_pos(r, c) + self.fx.offset[r][c];
+            self.grid.cells[r][c] = Cell::Empty;
+            self.fx.clear_cell(r, c);
+            let sound = (i == 0).then_some(Sfx::Drop);
+            self.fx.fall(p, look, pop_end + 0.05 + i as f32 * 0.012, sound);
+            if look == Cell::Star {
+                self.fx.star_freed(p);
+            }
+        }
+
+        // Scoring: 10 per pop, a squared bonus for big groups, 20 per dropped
+        // bubble plus a squared chain bonus, 100 per star, all times the streak
+        // multiplier.
+        let n = order.len() as u32;
+        let d = dropped.len() as u32;
+        let big = if n > 3 { (n - 3) * (n - 3) * 10 } else { 0 };
+        let base = n * 10 + big + d * 20 + d * d * 5 + stars as u32 * 100;
+        let mult = self.next_multiplier();
+        let points = (base as f32 * mult).round() as u32;
+        self.score += points;
+        self.streak += 1;
+        self.stars_freed += stars;
+
+        let at = impact + vec2(0.0, -10.0);
+        self.fx.popup(at, format!("+{points}"), WHITE, 26.0);
+        if stars > 0 {
+            audio.play(Sfx::Star);
+            let left = self.stars_left();
+            if left > 0 && self.goal == Goal::Stars {
+                let s = if left == 1 { "" } else { "s" };
+                self.fx.callout(format!("{left} star{s} to go"), ACCENT, 38.0);
+            }
+        } else if blasts.len() >= 2 {
+            self.fx.callout("Chain reaction!", ORANGE, 42.0);
+        } else if d >= 5 {
+            self.fx.callout("Avalanche!", palette(2), 46.0);
+        } else if mult >= 2.0 {
+            self.fx.callout(format!("Combo x{mult}!"), ACCENT, 44.0);
+        } else if mult > 1.0 {
+            self.fx.popup(at + vec2(0.0, 24.0), format!("Combo x{mult}"), ACCENT, 18.0);
+        }
+        if (n + d) as usize >= SPECIAL_THRESHOLD && self.status == Status::Playing {
+            self.next = self.random_special();
+            self.fx.popup(shooter_pos() + vec2(-105.0, -50.0), "Special!", ACCENT, 18.0);
+            audio.play(Sfx::Special);
+        }
+    }
+
+    /// Pushes the board down and fills a new top row.
+    fn add_row(&mut self, audio: &Audio) {
+        let palette_now: Vec<u8> = match self.mode {
+            Mode::Endless => (0..self.colors).collect(),
+            Mode::Level(_) => {
+                let p = self.grid.colors_present();
+                if p.is_empty() { (0..MAX_COLORS as u8).collect() } else { p }
+            }
+        };
+        let stones = self.mode == Mode::Endless && self.score >= 5000;
+        self.grid.push_row(|| {
+            if stones && chance(0.06) {
+                Cell::Stone
+            } else {
+                Cell::Color(pick_from(&palette_now))
+            }
+        });
+        self.fx.shift_down();
+        self.fx.shake = 6.0;
+        audio.play(Sfx::Row);
+    }
+
+    fn lose(&mut self, why: Loss, audio: &Audio) {
+        self.status = Status::Lost;
+        self.loss = Some(why);
+        self.fx.shake = 10.0;
+        audio.play(Sfx::Lose);
+    }
+
+    fn goal_met(&self) -> bool {
+        match (self.mode, self.goal) {
+            (Mode::Endless, _) => false,
+            (_, Goal::Clear) => !self.grid.has_colors(),
+            (_, Goal::Stars) => self.stars_left() == 0,
+            // Clearing the whole board also counts, so a score level can't stall.
+            (_, Goal::Score(n)) => self.score >= n || !self.grid.has_colors(),
+        }
+    }
+
+    fn win(&mut self, audio: &Audio) {
+        // Everything still on the board tumbles off as a finale.
+        let rest: Vec<_> = self.grid.all_cells().filter(|&(r, c)| self.grid.cells[r][c].occupied()).collect();
+        for (i, (r, c)) in rest.into_iter().enumerate() {
+            let p = self.grid.cell_pos(r, c) + self.fx.offset[r][c];
+            let look = self.grid.cells[r][c];
+            self.grid.cells[r][c] = Cell::Empty;
+            self.fx.fall(p, look, 0.3 + i as f32 * 0.015, None);
+        }
+        let spare = self.shots_left.unwrap_or(0) * 50;
+        self.score += CLEAR_BONUS + spare;
+        let text = if spare > 0 { format!("Done! +{}", CLEAR_BONUS + spare) } else { format!("Cleared! +{CLEAR_BONUS}") };
+        self.fx.callout(text, ACCENT, 44.0);
+        if let Mode::Level(i) = self.mode {
+            self.rating = levels::all()[i].rating(self.shots);
+        }
+        self.status = Status::Won;
+        audio.play(Sfx::Win);
+    }
+
+    fn after_move(&mut self, audio: &Audio) {
+        if self.status != Status::Playing {
+            return;
+        }
+        if self.goal_met() {
+            self.win(audio);
+            return;
+        }
+        if self.mode == Mode::Endless && !self.grid.has_colors() {
+            self.score += CLEAR_BONUS;
+            self.fx.callout(format!("Board clear! +{CLEAR_BONUS}"), ACCENT, 40.0);
+            self.update_difficulty();
+            for _ in 0..5 {
+                self.add_row(audio);
+            }
+            audio.play(Sfx::Special);
+        }
+        if self.grid.reached_death_row() {
+            self.lose(Loss::OutOfRoom, audio);
+            return;
+        }
+        if self.shots_left == Some(0) {
+            self.lose(Loss::OutOfShots, audio);
+            return;
+        }
+        self.update_difficulty();
+
+        // Replace queued colours that have vanished from the board.
+        let present = self.grid.colors_present();
+        if !present.is_empty() {
+            let fix = |a: Ammo| match a {
+                Ammo::Color(k) if !present.contains(&k) => Ammo::Color(pick_from(&present)),
+                Ammo::Paint(k) if !present.contains(&k) => Ammo::Paint(pick_from(&present)),
+                other => other,
+            };
+            self.current = fix(self.current);
+            self.next = fix(self.next);
+        }
+    }
+
+    /// Endless mode gets harder as the score climbs.
+    fn update_difficulty(&mut self) {
+        if self.mode != Mode::Endless {
+            return;
+        }
+        self.colors = match self.score {
+            0..=1999 => 4,
+            2000..=5999 => 5,
+            _ => 6,
+        };
+        self.misses_per_row = match self.score {
+            0..=2999 => 6,
+            3000..=7999 => 5,
+            8000..=14999 => 4,
+            _ => 3,
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_game() -> Game {
+        let mut g = Game::new(Mode::Endless);
+        g.grid = Grid::empty();
+        g
+    }
+
+    fn level_game(goal: Goal) -> Game {
+        let mut g = Game::new(Mode::Level(0));
+        g.grid = Grid::empty();
+        g.goal = goal;
+        g
+    }
+
+    #[test]
+    fn three_in_a_row_pops_and_drops_hangers() {
+        let mut g = empty_game();
+        g.grid.cells[0][0] = Cell::Color(0);
+        g.grid.cells[0][1] = Cell::Color(0);
+        g.grid.cells[0][5] = Cell::Color(1);
+        g.grid.cells[1][0] = Cell::Color(2); // hangs only from the red pair
+        let at = g.grid.cell_pos(0, 2);
+        g.land(at, Ammo::Color(0), &Audio::silent());
+        assert!((0..3).all(|c| g.grid.cells[0][c] == Cell::Empty));
+        assert_eq!(g.grid.cells[1][0], Cell::Empty, "unsupported bubble should fall");
+        assert_eq!(g.score, 3 * 10 + 20 + 5);
+        assert_eq!(g.streak, 1);
+        assert_eq!(g.status, Status::Playing);
+    }
+
+    #[test]
+    fn misses_add_a_row_and_keep_offsets() {
+        let mut g = empty_game();
+        g.grid.cells[0][3] = Cell::Color(1);
+        let before = g.grid.cell_pos(0, 3);
+        g.misses = g.misses_per_row - 1;
+        let at = g.grid.cell_pos(1, 3);
+        g.land(at, Ammo::Color(0), &Audio::silent());
+        assert_eq!(g.misses, 0);
+        assert_eq!(g.grid.cells[1][3], Cell::Color(1));
+        assert_eq!(g.grid.cell_pos(1, 3).x, before.x);
+        assert!((0..g.grid.row_len(0)).all(|c| g.grid.cells[0][c].occupied()));
+    }
+
+    #[test]
+    fn clearing_a_level_wins() {
+        let mut g = level_game(Goal::Clear);
+        g.grid.cells[0][0] = Cell::Color(3);
+        g.grid.cells[0][1] = Cell::Color(3);
+        g.grid.cells[0][6] = Cell::Stone;
+        let at = g.grid.cell_pos(0, 2);
+        g.land(at, Ammo::Color(3), &Audio::silent());
+        assert_eq!(g.status, Status::Won);
+        assert!(!g.grid.all_cells().any(|(r, c)| g.grid.cells[r][c].occupied()));
+        assert!(g.rating >= 1);
+    }
+
+    #[test]
+    fn bomb_clears_stones_nearby() {
+        let mut g = empty_game();
+        for c in 0..COLS {
+            g.grid.cells[0][c] = Cell::Stone;
+        }
+        g.grid.cells[0][0] = Cell::Color(1); // keeps the board "alive"
+        let at = g.grid.cell_pos(1, 5);
+        g.land(at, Ammo::Bomb, &Audio::silent());
+        assert_eq!(g.grid.cells[0][5], Cell::Empty);
+        assert_eq!(g.grid.cells[0][0], Cell::Color(1));
+        assert!(g.score > 0);
+    }
+
+    #[test]
+    fn rainbow_picks_the_best_colour() {
+        let mut g = empty_game();
+        g.grid.cells[0][0] = Cell::Color(2);
+        g.grid.cells[0][1] = Cell::Color(2);
+        g.grid.cells[0][3] = Cell::Color(4);
+        let at = g.grid.cell_pos(0, 2);
+        g.land(at, Ammo::Rainbow, &Audio::silent());
+        assert_eq!(g.grid.cells[0][0], Cell::Empty);
+        assert_eq!(g.grid.cells[0][3], Cell::Color(4));
+    }
+
+    #[test]
+    fn paint_recolours_the_group_it_hits() {
+        let mut g = empty_game();
+        g.grid.cells[0][0] = Cell::Color(1);
+        g.grid.cells[0][1] = Cell::Color(1);
+        g.grid.cells[0][4] = Cell::Color(0);
+        g.grid.cells[0][5] = Cell::Color(0);
+        let at = g.grid.cell_pos(0, 2);
+        g.land(at, Ammo::Paint(0), &Audio::silent());
+        assert_eq!(g.grid.cells[0][0], Cell::Empty);
+        assert_eq!(g.grid.cells[0][1], Cell::Empty);
+        assert_eq!(g.grid.cells[0][4], Cell::Color(0));
+    }
+
+    #[test]
+    fn streak_multiplies_score() {
+        let mut g = empty_game();
+        g.grid.cells[0][8] = Cell::Color(5);
+        for shot in 0..2 {
+            let base = shot * 3;
+            g.grid.cells[0][base] = Cell::Color(0);
+            g.grid.cells[0][base + 1] = Cell::Color(0);
+            let at = g.grid.cell_pos(0, base + 2);
+            g.land(at, Ammo::Color(0), &Audio::silent());
+        }
+        assert_eq!(g.streak, 2);
+        assert_eq!(g.score, 30 + 45);
+    }
+
+    #[test]
+    fn ice_thaws_next_to_a_pop_and_does_not_match_before() {
+        let mut g = empty_game();
+        g.grid.cells[0][0] = Cell::Ice(0);
+        g.grid.cells[0][1] = Cell::Ice(0);
+        g.grid.cells[0][3] = Cell::Color(2);
+        g.grid.cells[0][4] = Cell::Color(2);
+        g.grid.cells[0][8] = Cell::Color(5);
+        // Red next to the frozen reds: no match, it just sticks.
+        g.land(g.grid.cell_pos(0, 2), Ammo::Color(0), &Audio::silent());
+        assert_eq!(g.grid.cells[0][1], Cell::Ice(0));
+        // Blue pop next to the stuck red does not reach the ice two cells away...
+        g.land(g.grid.cell_pos(0, 5), Ammo::Color(2), &Audio::silent());
+        assert_eq!(g.grid.cells[0][1], Cell::Ice(0));
+        // ...but a red pop right next to it thaws it.
+        g.grid.cells[1][2] = Cell::Color(0);
+        g.land(g.grid.cell_pos(1, 3), Ammo::Color(0), &Audio::silent());
+        assert_eq!(g.grid.cells[0][1], Cell::Color(0));
+    }
+
+    #[test]
+    fn board_bombs_chain() {
+        let mut g = empty_game();
+        // Row 0: R R . @ G @ G G G G G P
+        for c in 0..COLS {
+            g.grid.cells[0][c] = Cell::Color(1);
+        }
+        g.grid.cells[0][0] = Cell::Color(0);
+        g.grid.cells[0][1] = Cell::Color(0);
+        g.grid.cells[0][2] = Cell::Empty;
+        g.grid.cells[0][3] = Cell::Bomb;
+        g.grid.cells[0][5] = Cell::Bomb;
+        g.grid.cells[0][11] = Cell::Color(4);
+        g.land(g.grid.cell_pos(0, 2), Ammo::Color(0), &Audio::silent());
+        // The red pop sets off the first bomb, which sets off the second.
+        assert_eq!(g.grid.cells[0][3], Cell::Empty);
+        assert_eq!(g.grid.cells[0][5], Cell::Empty);
+        assert_eq!(g.grid.cells[0][6], Cell::Empty);
+        assert_eq!(g.grid.cells[0][11], Cell::Color(4));
+    }
+
+    #[test]
+    fn dropping_all_stars_wins_a_star_level() {
+        let mut g = level_game(Goal::Stars);
+        g.grid.cells[0][0] = Cell::Color(0);
+        g.grid.cells[0][1] = Cell::Color(0);
+        g.grid.cells[0][6] = Cell::Color(3);
+        g.grid.cells[1][0] = Cell::Star; // hangs from the red pair
+        g.land(g.grid.cell_pos(0, 2), Ammo::Color(0), &Audio::silent());
+        assert_eq!(g.stars_freed, 1);
+        assert_eq!(g.status, Status::Won);
+    }
+
+    #[test]
+    fn running_out_of_shots_loses() {
+        let mut g = level_game(Goal::Clear);
+        g.misses_per_row = 0;
+        g.shots_left = Some(1);
+        g.grid.cells[0][0] = Cell::Color(0);
+        g.grid.cells[0][5] = Cell::Color(1);
+        g.current = Ammo::Color(2);
+        let angle = PI / 2.0;
+        g.shoot_instant(angle, &Audio::silent());
+        assert_eq!(g.status, Status::Lost);
+        assert_eq!(g.loss, Some(Loss::OutOfShots));
+    }
+
+    #[test]
+    fn timer_drops_rows() {
+        let mut g = level_game(Goal::Clear);
+        g.grid.cells[0][0] = Cell::Color(0);
+        g.drop_every = 5.0;
+        g.tick(5.1, &Audio::silent());
+        assert_eq!(g.grid.cells[1][0], Cell::Color(0));
+    }
+
+    #[test]
+    fn every_level_is_valid() {
+        // Parsing validates layouts, attachment and goals; this makes sure it ran.
+        assert!(levels::all().len() >= 10);
+        for i in 0..levels::all().len() {
+            let g = Game::new(Mode::Level(i));
+            assert_eq!(g.status, Status::Playing);
+        }
+    }
+}
