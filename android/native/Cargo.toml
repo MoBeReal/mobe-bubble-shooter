@@ -1,0 +1,22 @@
+# Builds the game as the library that the Android app loads. The code is the
+# same as the Windows version's; android/build.py runs this.
+[package]
+name = "bubbleshooter"
+version = "0.0.0" # the app's version comes from the main Cargo.toml
+edition = "2021"
+publish = false
+
+[lib]
+path = "../../src/main.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+macroquad = { version = "0.4", features = ["audio"] }
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+strip = true
+
+[workspace]

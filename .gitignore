@@ -1,3 +1,7 @@
 /target
 # Earlier versions, kept only on the author's computer.
 /previous_versions
+# Android build output, and the key that signs the app. Never publish the key.
+/android/build
+/android/native/target
+/android/signing

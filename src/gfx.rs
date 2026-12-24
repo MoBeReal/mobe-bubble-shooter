@@ -33,6 +33,8 @@ pub struct Sprites {
 thread_local! {
     static SPRITES: RefCell<Option<Sprites>> = const { RefCell::new(None) };
     static RAINBOW: RefCell<Option<Material>> = const { RefCell::new(None) };
+    /// The texture this frame is being drawn into.
+    static SCENE: RefCell<Option<RenderTarget>> = const { RefCell::new(None) };
 }
 
 fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
@@ -191,7 +193,7 @@ attribute vec3 position;
 attribute vec2 texcoord;
 attribute vec4 color0;
 varying lowp vec4 color;
-varying mediump vec2 uv;
+varying highp vec2 uv;
 uniform mat4 Model;
 uniform mat4 Projection;
 void main() {
@@ -203,9 +205,14 @@ void main() {
 
 /// Downsamples 4x and keeps only the bright parts, for bloom.
 const BRIGHT: &str = r#"#version 100
-precision mediump float;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+#define PREC highp
+#else
+#define PREC mediump
+#endif
+precision PREC float;
 varying lowp vec4 color;
-varying mediump vec2 uv;
+varying PREC vec2 uv;
 uniform sampler2D Texture;
 uniform vec2 texel;
 void main() {
@@ -221,9 +228,14 @@ void main() {
 
 /// One direction of a separable Gaussian blur (linear-sampling 9-tap).
 const BLUR: &str = r#"#version 100
-precision mediump float;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+#define PREC highp
+#else
+#define PREC mediump
+#endif
+precision PREC float;
 varying lowp vec4 color;
-varying mediump vec2 uv;
+varying PREC vec2 uv;
 uniform sampler2D Texture;
 uniform vec2 dir;
 void main() {
@@ -238,9 +250,14 @@ void main() {
 
 /// Final pass: distortion, bloom, vignette, danger tint, flash.
 const COMPOSITE: &str = r#"#version 100
-precision mediump float;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+#define PREC highp
+#else
+#define PREC mediump
+#endif
+precision PREC float;
 varying lowp vec4 color;
-varying mediump vec2 uv;
+varying PREC vec2 uv;
 uniform sampler2D Texture;
 uniform sampler2D Bloom;
 uniform float time;
@@ -288,9 +305,14 @@ void main() {
 "#;
 
 const RAINBOW_FRAG: &str = r#"#version 100
-precision mediump float;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+#define PREC highp
+#else
+#define PREC mediump
+#endif
+precision PREC float;
 varying lowp vec4 color;
-varying mediump vec2 uv;
+varying PREC vec2 uv;
 uniform float time;
 void main() {
     vec2 p = uv * 2.0 - 1.0;
@@ -379,7 +401,7 @@ fn target(w: u32, h: u32) -> RenderTarget {
 }
 
 fn target_camera(rt: &RenderTarget) -> Camera2D {
-    let mut cam = Camera2D::from_display_rect(Rect::new(0.0, 0.0, VW, VH));
+    let mut cam = Camera2D::from_display_rect(layout().view);
     cam.render_target = Some(rt.clone());
     cam
 }
@@ -387,10 +409,22 @@ fn target_camera(rt: &RenderTarget) -> Camera2D {
 /// Draws a render-target texture over the whole virtual screen. Render
 /// targets are stored bottom-up, so each copy flips back to keep orientation.
 fn draw_full(tex: &Texture2D) {
-    draw_texture_ex(tex, 0.0, 0.0, WHITE, DrawTextureParams {
-        dest_size: Some(vec2(VW, VH)),
+    let v = layout().view;
+    draw_texture_ex(tex, v.x, v.y, WHITE, DrawTextureParams {
+        dest_size: Some(v.size()),
         flip_y: true,
         ..Default::default()
+    });
+}
+
+/// Draws everything after this `dy` lower, until `shift(0.0)`.
+pub fn shift(dy: f32) {
+    SCENE.with(|t| {
+        if let Some(rt) = t.borrow().as_ref() {
+            let mut cam = target_camera(rt);
+            cam.target.y -= dy;
+            set_camera(&cam);
+        }
     });
 }
 
@@ -435,7 +469,7 @@ impl Gfx {
         }
     }
 
-    /// Starts a frame. `viewport` is where the 480x720 virtual screen goes in
+    /// Starts a frame. `viewport` is where the virtual screen (`layout().view`) goes in
     /// window pixels. Returns how many texture pixels one virtual unit spans
     /// (for crisp text).
     pub fn begin(&mut self, viewport: Rect) -> f32 {
@@ -450,6 +484,7 @@ impl Gfx {
             self.bloom_a = target(w / 4, h / 4);
             self.bloom_b = target(w / 4, h / 4);
         }
+        SCENE.with(|t| *t.borrow_mut() = Some(self.scene.clone()));
         set_camera(&target_camera(&self.scene));
         clear_background(BG);
         w as f32 / VW
@@ -484,7 +519,8 @@ impl Gfx {
         set_default_camera();
         clear_background(OUTER_BG);
         let v = self.viewport;
-        let mut cam = Camera2D::from_display_rect(Rect::new(0.0, 0.0, VW, VH));
+        let view = layout().view;
+        let mut cam = Camera2D::from_display_rect(view);
         // With a viewport, macroquad draws straight to the window, whose y axis
         // runs the other way; flip so (0, 0) stays at the top-left.
         cam.zoom.y = -cam.zoom.y;
@@ -498,12 +534,12 @@ impl Gfx {
                 p.composite.set_uniform("time", time);
                 p.composite.set_uniform(
                     "shock",
-                    [fx.shock_pos.x / VW, fx.shock_pos.y / VH, k * 0.75, if k < 1.0 { 1.0 - k } else { 0.0 }],
+                    [fx.shock_pos.x / view.w, (fx.shock_pos.y - view.y) / view.h, k * 0.75, if k < 1.0 { 1.0 - k } else { 0.0 }],
                 );
                 p.composite.set_uniform("wobble", fx.wobble);
                 p.composite.set_uniform("danger", fx.danger);
                 p.composite.set_uniform("flash", fx.flash);
-                p.composite.set_uniform("aspect", VW / VH);
+                p.composite.set_uniform("aspect", view.w / view.h);
                 p.composite.set_uniform("ydown", YDOWN);
                 p.composite.set_uniform("bloom_amount", 0.9f32);
                 gl_use_material(&p.composite);

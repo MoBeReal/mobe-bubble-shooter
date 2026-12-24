@@ -1,5 +1,6 @@
 //! Input in virtual coordinates, crisp text in the bundled font, and buttons.
 
+use crate::touch::Finger;
 use macroquad::prelude::*;
 use std::cell::{Cell as StdCell, RefCell};
 
@@ -26,10 +27,31 @@ fn with_font<R>(f: impl FnOnce(Option<&Font>) -> R) -> R {
     FONT.with(|cell| f(cell.borrow().as_ref()))
 }
 
+#[derive(Clone, Copy)]
 pub struct Input {
     pub mouse: Vec2,
+    /// Where the current press began. With a mouse this is just `mouse`.
+    pub press: Vec2,
+    /// Left click, or a finger lifting.
     pub left: bool,
     pub right: bool,
+    /// The tracked finger, in touch mode.
+    pub finger: Option<Finger>,
+}
+
+impl Input {
+    /// The pointer is over `r`. A finger must also have started there, so
+    /// sliding off a button backs out of pressing it.
+    pub fn over(&self, r: Rect) -> bool {
+        r.contains(self.mouse) && r.contains(self.press)
+    }
+
+    /// The same input for content drawn `dy` lower.
+    pub fn shifted(mut self, dy: f32) -> Self {
+        self.mouse.y -= dy;
+        self.press.y -= dy;
+        self
+    }
 }
 
 /// Text with an extra animation scale (1.0 = normal) that doesn't create new
@@ -123,7 +145,7 @@ pub fn card(r: Rect, radius: f32, color: Color) {
 
 /// Draws a button and returns true when it is clicked.
 pub fn button(r: Rect, label: &str, size: f32, input: &Input, enabled: bool) -> bool {
-    let hover = enabled && r.contains(input.mouse);
+    let hover = enabled && input.over(r);
     let bg = if !enabled {
         Color::new(0.16, 0.18, 0.24, 1.0)
     } else if hover {

@@ -153,12 +153,13 @@ pub fn draw_ammo(pos: Vec2, a: Ammo, r: f32, time: f32) {
 // ----- Background ------------------------------------------------------------------
 
 pub fn draw_background(t: f32) {
-    gfx::gradient(Rect::new(0.0, 0.0, VW, VH));
+    let view = layout().view;
+    gfx::gradient(view);
     // Slowly rising, out-of-focus light blobs.
     for i in 0..16u32 {
-        let span = VH + 240.0;
+        let span = view.h + 240.0;
         let speed = 5.0 + hash(i, 1) * 12.0;
-        let y = VH + 120.0 - (t * speed + hash(i, 2) * span) % span;
+        let y = view.bottom() + 120.0 - (t * speed + hash(i, 2) * span) % span;
         let x = hash(i, 3) * VW + (t * 0.3 + i as f32).sin() * 25.0;
         let r = 35.0 + hash(i, 4) * 80.0;
         let col = palette((i % MAX_COLORS as u32) as u8);
@@ -211,7 +212,7 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
     }
 
     // Aim guide and landing ghost
-    if g.status == Status::Playing && g.shot.is_none() {
+    if g.status == Status::Playing && (if touch_mode() { g.aiming } else { g.shot.is_none() }) {
         let col = ammo_color(g.current);
         let n = g.aim_path.len().max(1) as f32;
         for (i, p) in g.aim_path.iter().enumerate() {
@@ -257,13 +258,17 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
         ui::text_shadowed(&p.text, p.pos.x, p.pos.y, p.size, p.scale(), with_alpha(p.color, a));
     }
 
-    ui::text_centered(
-        "Click/Up shoot   Arrows/wheel aim   Space swap   Esc pause",
-        VW / 2.0,
-        VH - 10.0,
-        12.0,
-        Color::new(1.0, 1.0, 1.0, 0.35),
-    );
+    if touch_mode() {
+        draw_touch_controls(g);
+    } else {
+        ui::text_centered(
+            "Click/Up shoot   Arrows/wheel aim   Space swap   Esc pause",
+            VW / 2.0,
+            VH - 10.0,
+            12.0,
+            Color::new(1.0, 1.0, 1.0, 0.35),
+        );
+    }
 
     PostFx {
         shock_pos: g.fx.shock_pos,
@@ -271,6 +276,25 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
         wobble: g.fx.wobble,
         danger,
         flash: g.fx.flash,
+    }
+}
+
+/// The pause button and a short hint, on a phone.
+fn draw_touch_controls(g: &Game) {
+    let r = pause_button();
+    ui::rounded_rect(r, 12.0, Color::new(1.0, 1.0, 1.0, 0.09));
+    let c = r.center();
+    for dx in [-6.0, 6.0] {
+        ui::rounded_rect(Rect::new(c.x + dx - 3.0, c.y - 10.0, 6.0, 20.0), 2.0, Color::new(1.0, 1.0, 1.0, 0.75));
+    }
+    if g.status != Status::Playing {
+        return;
+    }
+    let y = (shooter_pos().y + 82.0).min(layout().bottom - 8.0);
+    if g.cancelling {
+        ui::text_centered("Lift now to cancel", VW / 2.0, y, 16.0, ACCENT);
+    } else if g.shots < 2 {
+        ui::text_centered("Slide to aim, lift to shoot", VW / 2.0, y, 16.0, Color::new(1.0, 1.0, 1.0, 0.6));
     }
 }
 
@@ -300,7 +324,7 @@ fn draw_particles(g: &Game, shake: Vec2) {
                     draw_cell(p.pos + shake, p.look, R, 1.0);
                 } else {
                     let w = (p.age() * 22.0 + p.rot).sin() * 0.12;
-                    let fade = ((VH - p.pos.y) / 120.0).clamp(0.0, 1.0);
+                    let fade = ((layout().view.bottom() - p.pos.y) / 120.0).clamp(0.0, 1.0);
                     draw_cell_squash(p.pos, p.look, R, fade, vec2(1.0 + w, 1.0 - w));
                 }
             }
@@ -354,11 +378,14 @@ fn draw_cannon(g: &Game) {
     }
 
     // Next bubble on a little pedestal.
-    let n = vec2(s.x - 105.0, s.y + 14.0);
+    let n = next_pos();
     gfx::shadow(n + vec2(2.0, 6.0), R * 1.2, 0.6);
     draw_circle(n.x, n.y, R * 0.72 + 5.0, Color::new(0.1, 0.12, 0.19, 0.95));
     draw_circle_lines(n.x, n.y, R * 0.72 + 5.0, 1.5, Color::new(1.0, 1.0, 1.0, 0.12));
     draw_ammo(n, g.next, R * 0.72, t);
+    if touch_mode() {
+        ui::text_centered("Tap to swap", n.x, n.y + 38.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
+    }
     ui::text_centered("Next", n.x, n.y - 27.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.7));
 
     let special = match g.current {
@@ -375,7 +402,8 @@ fn draw_cannon(g: &Game) {
 
 fn draw_hud(g: &Game, best: u32, warn: bool) {
     let t = g.fx.time;
-    draw_rectangle(0.0, 0.0, VW, TOP, Color::new(0.03, 0.04, 0.08, 0.7));
+    let above = -layout().view.y; // behind a phone's status bar
+    draw_rectangle(0.0, -above, VW, TOP + above, Color::new(0.03, 0.04, 0.08, 0.7));
     for i in 0..6 {
         draw_rectangle(0.0, TOP + i as f32 * 2.0, VW, 2.0, Color::new(0.0, 0.0, 0.0, 0.12 * (1.0 - i as f32 / 6.0)));
     }
@@ -458,7 +486,21 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
 }
 
 fn dim(alpha: f32) {
-    draw_rectangle(0.0, 0.0, VW, VH, Color::new(0.01, 0.015, 0.04, alpha));
+    let v = layout().view;
+    draw_rectangle(v.x, v.y, v.w, v.h, Color::new(0.01, 0.015, 0.04, alpha));
+}
+
+/// Draws and handles 720-high content part-way down whatever room a taller
+/// screen has to spare (`share` 0 = top, 0.5 = middle).
+fn placed<T>(share: f32, input: &Input, content: impl FnOnce(&Input) -> T) -> T {
+    let dy = ((layout().bottom - VH) * share).max(0.0).round();
+    if dy == 0.0 {
+        return content(input);
+    }
+    gfx::shift(dy);
+    let result = content(&input.shifted(dy));
+    gfx::shift(0.0);
+    result
 }
 
 pub enum EndAction {
@@ -471,6 +513,10 @@ pub fn end_overlay(g: &Game, new_best: bool, input: &Input) -> Option<EndAction>
     let age = g.end_timer - END_SCREEN_DELAY;
     let fade = (age * 4.0).clamp(0.0, 1.0);
     dim(0.6 * fade);
+    placed(0.5, input, |input| end_panel(g, new_best, age, fade, input))
+}
+
+fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
     let slide = (1.0 - fade).powi(3) * 40.0;
     let won = g.status == Status::Won;
     let rated = won && matches!(g.mode, Mode::Level(_));
@@ -525,14 +571,31 @@ pub fn end_overlay(g: &Game, new_best: bool, input: &Input) -> Option<EndAction>
 pub enum PauseAction {
     Resume,
     Menu,
+    Sound,
+    Music,
 }
 
-pub fn pause_overlay(input: &Input) -> Option<PauseAction> {
+/// The Music and Sound switches, side by side. Returns (music, sound) clicks.
+fn sound_switches(save: &SaveData, y: f32, w: f32, input: &Input) -> (bool, bool) {
+    let on = |b: bool| if b { "On" } else { "Off" };
+    let half = (w - 10.0) / 2.0;
+    let x = (VW - w) / 2.0;
+    let music = ui::button(Rect::new(x, y, half, 46.0), &format!("Music: {}", on(save.music)), 17.0, input, true);
+    let sound = ui::button(Rect::new(x + half + 10.0, y, half, 46.0), &format!("Sound: {}", on(!save.muted)), 17.0, input, true);
+    (music, sound)
+}
+
+pub fn pause_overlay(save: &SaveData, input: &Input) -> Option<PauseAction> {
     dim(0.6);
-    let panel = Rect::new(70.0, 230.0, VW - 140.0, 250.0);
+    placed(0.5, input, |input| pause_panel(save, input))
+}
+
+fn pause_panel(save: &SaveData, input: &Input) -> Option<PauseAction> {
+    let panel = Rect::new(70.0, 230.0, VW - 140.0, 312.0);
     ui::card(panel, 18.0, PANEL);
     ui::text_shadowed("Paused", VW / 2.0, 285.0, 38.0, 1.0, WHITE);
-    ui::text_centered("Mouse released. Esc or Resume to continue.", VW / 2.0, 314.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.55));
+    let how = if touch_mode() { "Your game is waiting for you." } else { "Mouse released. Esc or Resume to continue." };
+    ui::text_centered(how, VW / 2.0, 314.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.55));
     let b1 = Rect::new(VW / 2.0 - 110.0, 338.0, 220.0, 50.0);
     let b2 = Rect::new(VW / 2.0 - 110.0, 402.0, 220.0, 50.0);
     if ui::button(b1, "Resume", 22.0, input, true) {
@@ -540,6 +603,11 @@ pub fn pause_overlay(input: &Input) -> Option<PauseAction> {
     }
     if ui::button(b2, "Quit to menu", 22.0, input, true) {
         return Some(PauseAction::Menu);
+    }
+    match sound_switches(save, 470.0, 260.0, input) {
+        (true, _) => return Some(PauseAction::Music),
+        (_, true) => return Some(PauseAction::Sound),
+        _ => {}
     }
     None
 }
@@ -550,33 +618,41 @@ pub enum MenuAction {
     Endless,
     Levels,
     Sound,
+    Music,
     Quit,
 }
 
-pub fn menu(save: &SaveData, muted: bool, input: &Input) -> Option<MenuAction> {
+pub fn menu(save: &SaveData, input: &Input) -> Option<MenuAction> {
     let t = get_time() as f32;
     draw_background(t);
 
-    // A bobbing bubble ceiling for decoration.
+    // A bobbing bubble ceiling for decoration, starting above the top edge on
+    // a phone so it also fills in behind the status bar.
+    let up = if layout().view.y < 0.0 { 2.0 * ROW_H } else { 0.0 };
+    let rows = if up > 0.0 { 7 } else { 4usize };
     let pos = |r: usize, c: usize| {
         vec2(
             R + c as f32 * 2.0 * R + if r % 2 == 1 { R } else { 0.0 },
-            24.0 + R + r as f32 * ROW_H + (t * 1.6 + c as f32 * 0.5 + r as f32).sin() * 2.5,
+            24.0 - up + R + r as f32 * ROW_H + (t * 1.6 + c as f32 * 0.5 + r as f32).sin() * 2.5,
         )
     };
     let len = |r: usize| if r % 2 == 1 { COLS - 1 } else { COLS };
-    for r in 0..4usize {
+    for r in 0..rows {
         for c in 0..len(r) {
             gfx::shadow(pos(r, c) + vec2(3.0, 7.0), R * 1.25, 0.6);
         }
     }
-    for r in 0..4usize {
+    for r in 0..rows {
         for c in 0..len(r) {
             let k = ((r * 5 + c * 3 + c / 4) % MAX_COLORS) as u8;
-            draw_bubble(pos(r, c), palette(k), R, if r == 3 { 0.55 } else { 1.0 });
+            draw_bubble(pos(r, c), palette(k), R, if r + 1 == rows { 0.55 } else { 1.0 });
         }
     }
 
+    placed(0.4, input, |input| menu_buttons(save, t, input))
+}
+
+fn menu_buttons(save: &SaveData, t: f32, input: &Input) -> Option<MenuAction> {
     let bob = (t * 1.8).sin() * 3.0;
     gfx::glow(vec2(VW / 2.0, 238.0 + bob), 190.0, Color::new(0.45, 0.6, 1.0, 0.16));
     ui::text_shadowed("Bubble Shooter", VW / 2.0, 255.0 + bob, 54.0, 1.0, WHITE);
@@ -601,11 +677,13 @@ pub fn menu(save: &SaveData, muted: bool, input: &Input) -> Option<MenuAction> {
         14.0,
         sub,
     );
-    let sound = if muted { "Sound: Off" } else { "Sound: On" };
-    if ui::button(Rect::new(x, 494.0, w, 46.0), sound, 20.0, input, true) {
-        action = Some(MenuAction::Sound);
+    match sound_switches(save, 494.0, w, input) {
+        (true, _) => action = Some(MenuAction::Music),
+        (_, true) => action = Some(MenuAction::Sound),
+        _ => {}
     }
-    if ui::button(Rect::new(x, 556.0, w, 46.0), "Quit", 20.0, input, true) {
+    // Phone apps don't have Quit: Back or Home leaves.
+    if !touch_mode() && ui::button(Rect::new(x, 556.0, w, 46.0), "Quit", 20.0, input, true) {
         action = Some(MenuAction::Quit);
     }
     action
@@ -619,8 +697,11 @@ pub enum LevelAction {
 
 /// One page per world: ten level tiles with their stars, plus page arrows.
 pub fn level_select(save: &SaveData, page: usize, input: &Input) -> Option<LevelAction> {
-    let t = get_time() as f32;
-    draw_background(t);
+    draw_background(get_time() as f32);
+    placed(0.4, input, |input| level_page(save, page, input))
+}
+
+fn level_page(save: &SaveData, page: usize, input: &Input) -> Option<LevelAction> {
     let worlds = levels::worlds();
     let world = &worlds[page];
     let all = levels::all();
@@ -645,7 +726,7 @@ pub fn level_select(save: &SaveData, page: usize, input: &Input) -> Option<Level
         }
         let open = i < save.unlocked;
         let rect = Rect::new(x, 145.0 + row as f32 * (h + 12.0), w, h);
-        let hover = open && rect.contains(input.mouse);
+        let hover = open && input.over(rect);
         let lift = if hover { -3.0 } else { 0.0 };
         let r = Rect::new(rect.x, rect.y + lift, w, h);
         let bg = match (open, hover) {

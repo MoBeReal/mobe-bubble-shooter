@@ -11,8 +11,85 @@ pub const DEATH_ROW: usize = 14; // a bubble in this row (or below) ends the gam
 pub const ROW_H: f32 = 34.641; // R * sqrt(3): vertical distance between hex rows
 pub const TOP: f32 = 56.0; // space reserved for the score bar
 pub const VW: f32 = COLS as f32 * 2.0 * R; // virtual width (480)
-pub const VH: f32 = 720.0; // virtual height
+pub const VH: f32 = 720.0; // smallest virtual height, and the height on a computer
 pub const SHOOTER_Y: f32 = 650.0;
+
+/// True on a phone: touch controls and a layout that fills a tall screen.
+/// In debug builds, setting MOBE_PHONE=1 tries it on a computer with the mouse
+/// standing in for a finger.
+pub fn touch_mode() -> bool {
+    use std::sync::OnceLock;
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        cfg!(target_os = "android") || (cfg!(debug_assertions) && std::env::var_os("MOBE_PHONE").is_some())
+    })
+}
+
+/// How the virtual screen maps onto the real one. The board always sits at the
+/// same virtual coordinates; a tall phone adds room below it, and strips above
+/// and below that sit behind the status and navigation bars.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    /// Everything that is drawn, including behind the system bars.
+    pub view: Rect,
+    /// Bottom of the area that is clear of the system bars (the top is 0).
+    pub bottom: f32,
+    pub shooter_y: f32,
+    /// Real pixels per virtual pixel.
+    pub scale: f32,
+    /// Left edge of the virtual screen, in real pixels.
+    pub left: f32,
+    /// Top edge of `view`, in real pixels.
+    pub top: f32,
+}
+
+impl Layout {
+    /// The fixed 480x720 layout, letterboxed.
+    pub fn desktop(sw: f32, sh: f32) -> Self {
+        let scale = (sw / VW).min(sh / VH);
+        Layout {
+            view: Rect::new(0.0, 0.0, VW, VH),
+            bottom: VH,
+            shooter_y: SHOOTER_Y,
+            scale,
+            left: (sw - VW * scale) / 2.0,
+            top: (sh - VH * scale) / 2.0,
+        }
+    }
+
+    /// Fills a phone screen. `inset_top` and `inset_bottom` are the heights of
+    /// the status and navigation bars in real pixels.
+    pub fn phone(sw: f32, sh: f32, inset_top: f32, inset_bottom: f32) -> Self {
+        let usable = (sh - inset_top - inset_bottom).max(1.0);
+        let scale = (sw / VW).min(usable / VH);
+        let bottom = usable / scale;
+        Layout {
+            view: Rect::new(0.0, -inset_top / scale, VW, sh / scale),
+            bottom,
+            // Low enough to reach with a thumb, not so low that shots crawl.
+            shooter_y: (bottom - 95.0).min(790.0),
+            scale,
+            left: (sw - VW * scale) / 2.0,
+            top: 0.0,
+        }
+    }
+
+    pub fn to_virtual(self, p: Vec2) -> Vec2 {
+        vec2((p.x - self.left) / self.scale, (p.y - self.top) / self.scale + self.view.y)
+    }
+}
+
+thread_local! {
+    static LAYOUT: std::cell::Cell<Layout> = std::cell::Cell::new(Layout::desktop(VW, VH));
+}
+
+pub fn set_layout(l: Layout) {
+    LAYOUT.with(|c| c.set(l));
+}
+
+pub fn layout() -> Layout {
+    LAYOUT.with(|c| c.get())
+}
 
 // ----- Feel ------------------------------------------------------------------
 
@@ -29,6 +106,9 @@ pub const SPRING_DAMP: f32 = 22.0; // damping (lower = bouncier)
 pub const POP_STAGGER: f32 = 0.035; // seconds between bubbles in a pop cascade
 pub const POP_TIME: f32 = 0.07; // brief swell before a bubble bursts
 pub const GRAVITY: f32 = 1500.0;
+pub const MUSIC_VOLUME: f32 = 0.4; // sound effects play at 0.8
+pub const MUSIC_PAUSED: f32 = 0.35; // share of that on the pause screen
+pub const TOUCH_FIRE_WAIT: f32 = 0.35; // how long a lifted shot waits for the last one to land
 pub const END_SCREEN_DELAY: f32 = 0.9; // let the last animations play first
 
 // ----- Rules -----------------------------------------------------------------
@@ -64,7 +144,17 @@ pub fn palette(i: u8) -> Color {
 }
 
 pub fn shooter_pos() -> Vec2 {
-    vec2(VW / 2.0, SHOOTER_Y)
+    vec2(VW / 2.0, layout().shooter_y)
+}
+
+/// Where the next bubble waits.
+pub fn next_pos() -> Vec2 {
+    shooter_pos() + vec2(-105.0, 14.0)
+}
+
+/// The on-screen pause button (touch mode only).
+pub fn pause_button() -> Rect {
+    Rect::new(VW - 66.0, shooter_pos().y + 36.0, 54.0, 48.0)
 }
 
 /// Bottom edge of the last safe row.
@@ -78,4 +168,37 @@ pub fn rnd(n: usize) -> usize {
 
 pub fn chance(p: f32) -> bool {
     macroquad::rand::gen_range(0.0f32, 1.0) < p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_desktop_window_keeps_the_classic_layout() {
+        let l = Layout::desktop(540.0, 810.0);
+        assert_eq!((l.bottom, l.shooter_y, l.scale), (VH, SHOOTER_Y, 1.125));
+        assert_eq!(l.to_virtual(vec2(540.0, 810.0)), vec2(VW, VH));
+    }
+
+    #[test]
+    fn a_galaxy_s24_screen_is_filled_edge_to_edge() {
+        let l = Layout::phone(1080.0, 2340.0, 90.0, 48.0);
+        assert_eq!(l.left, 0.0);
+        assert!((l.view.w * l.scale - 1080.0).abs() < 0.1);
+        assert!((l.view.h * l.scale - 2340.0).abs() < 0.1);
+        // The score bar starts right under the status bar.
+        assert!(l.to_virtual(vec2(0.0, 90.0)).y.abs() < 0.01);
+        assert!((l.to_virtual(vec2(0.0, 2340.0 - 48.0)).y - l.bottom).abs() < 0.01);
+        assert!(l.shooter_y > death_line_y() + 80.0);
+    }
+
+    #[test]
+    fn short_and_wide_screens_still_fit_everything() {
+        for (w, h) in [(1080.0, 1920.0), (1600.0, 2560.0), (2000.0, 1800.0)] {
+            let l = Layout::phone(w, h, 60.0, 120.0);
+            assert!(l.bottom >= VH - 0.1, "{w}x{h}: {l:?}");
+            assert!(l.left >= -0.1 && l.shooter_y > death_line_y() + 60.0);
+        }
+    }
 }

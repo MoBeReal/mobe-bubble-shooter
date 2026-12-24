@@ -2,8 +2,10 @@
 //! needs no asset files. To use your own sounds instead, replace an entry in
 //! `synth_all` with `include_bytes!("../assets/pop.wav").to_vec()`.
 
-use macroquad::audio::{load_sound_from_bytes, play_sound, PlaySoundParams, Sound};
+use crate::config::{MUSIC_PAUSED, MUSIC_VOLUME};
+use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use std::f32::consts::TAU;
+use std::sync::mpsc::{channel, Receiver};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sfx {
@@ -52,21 +54,67 @@ impl Sfx {
 pub struct Audio {
     sounds: Vec<Option<Sound>>,
     pub muted: bool,
+    pub music_on: bool,
+    music: Music,
+}
+
+/// The background music, which arrives a moment after the game opens.
+enum Music {
+    None,
+    /// Being composed on its own thread, so the menu appears straight away.
+    Coming(Receiver<Vec<u8>>),
+    Ready { sound: Sound, playing: bool, volume: f32 },
 }
 
 impl Audio {
-    pub async fn load(muted: bool) -> Self {
+    pub async fn load(muted: bool, music_on: bool) -> Self {
         let mut sounds = Vec::new();
         for wav in synth_all() {
             sounds.push(load_sound_from_bytes(&wav).await.ok());
         }
-        Audio { sounds, muted }
+        let (send, receive) = channel();
+        std::thread::spawn(move || {
+            let _ = send.send(crate::music::wav());
+        });
+        Audio { sounds, muted, music_on, music: Music::Coming(receive) }
+    }
+
+    /// Call every frame: starts, fades and stops the music. `paused` turns it
+    /// down while the pause screen is up.
+    pub async fn update(&mut self, dt: f32, paused: bool) {
+        if let Music::Coming(receive) = &self.music {
+            let Ok(wav) = receive.try_recv() else { return };
+            self.music = match load_sound_from_bytes(&wav).await {
+                Ok(sound) => Music::Ready { sound, playing: false, volume: 0.0 },
+                Err(_) => Music::None,
+            };
+        }
+        let Music::Ready { sound, playing, volume } = &mut self.music else { return };
+        let target = match (self.music_on, paused) {
+            (false, _) => 0.0,
+            (true, true) => MUSIC_VOLUME * MUSIC_PAUSED,
+            (true, false) => MUSIC_VOLUME,
+        };
+        if self.music_on && !*playing {
+            *playing = true;
+            play_sound(sound, PlaySoundParams { looped: true, volume: *volume });
+        }
+        if *playing && *volume != target {
+            // Fade over about half a second.
+            let step = MUSIC_VOLUME * 2.0 * dt;
+            *volume += (target - *volume).clamp(-step, step);
+            set_sound_volume(sound, *volume);
+        }
+        if !self.music_on && *playing && *volume == 0.0 {
+            *playing = false;
+            stop_sound(sound);
+        }
     }
 
     /// No sounds at all (used by tests).
     #[allow(dead_code)]
     pub fn silent() -> Self {
-        Audio { sounds: Vec::new(), muted: true }
+        Audio { sounds: Vec::new(), muted: true, music_on: false, music: Music::None }
     }
 
     pub fn play(&self, s: Sfx) {
@@ -137,29 +185,32 @@ impl Buf {
         }
     }
 
-    /// 16-bit stereo PCM WAV.
     fn wav(&self) -> Vec<u8> {
-        let data_len = (self.0.len() * 4) as u32;
-        let mut out = Vec::with_capacity(44 + data_len as usize);
-        out.extend_from_slice(b"RIFF");
-        out.extend_from_slice(&(36 + data_len).to_le_bytes());
-        out.extend_from_slice(b"WAVEfmt ");
-        out.extend_from_slice(&16u32.to_le_bytes());
-        out.extend_from_slice(&1u16.to_le_bytes()); // PCM
-        out.extend_from_slice(&2u16.to_le_bytes()); // stereo
-        out.extend_from_slice(&(SR as u32).to_le_bytes());
-        out.extend_from_slice(&(SR as u32 * 4).to_le_bytes());
-        out.extend_from_slice(&4u16.to_le_bytes());
-        out.extend_from_slice(&16u16.to_le_bytes());
-        out.extend_from_slice(b"data");
-        out.extend_from_slice(&data_len.to_le_bytes());
-        for &s in &self.0 {
-            let v = (s.tanh() * 32000.0) as i16;
-            out.extend_from_slice(&v.to_le_bytes());
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        out
+        let stereo: Vec<f32> = self.0.iter().flat_map(|&s| [s.tanh(); 2]).collect();
+        wav_file(&stereo)
     }
+}
+
+/// 16-bit stereo PCM WAV from samples in -1..1, left and right alternating.
+pub fn wav_file(samples: &[f32]) -> Vec<u8> {
+    let data_len = (samples.len() * 2) as u32;
+    let mut out = Vec::with_capacity(44 + data_len as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_len).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&2u16.to_le_bytes()); // stereo
+    out.extend_from_slice(&(SR as u32).to_le_bytes());
+    out.extend_from_slice(&(SR as u32 * 4).to_le_bytes());
+    out.extend_from_slice(&4u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    for &s in samples {
+        out.extend_from_slice(&((s * 32000.0) as i16).to_le_bytes());
+    }
+    out
 }
 
 fn notes(buf: &mut Buf, freqs: &[f32], gap: f32, dur: f32, last: f32, wave: Wave, vol: f32) {

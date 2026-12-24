@@ -1,5 +1,6 @@
 //! Best scores, unlocked levels and the sound setting, kept in a small text file:
 //!   Windows: %APPDATA%\bubble_shooter\save.txt
+//!   Android: the app's private storage (MainActivity.java sets XDG_DATA_HOME)
 //!   Others:  ~/.local/share/bubble_shooter/save.txt
 
 use std::path::PathBuf;
@@ -12,6 +13,7 @@ pub struct SaveData {
     /// Best star rating (0-3) per level.
     pub level_stars: Vec<u8>,
     pub muted: bool,
+    pub music: bool,
 }
 
 fn save_path() -> PathBuf {
@@ -31,6 +33,7 @@ impl SaveData {
             level_best: vec![0; levels],
             level_stars: vec![0; levels],
             muted: false,
+            music: true,
         };
         if let Ok(text) = std::fs::read_to_string(save_path()) {
             for line in text.lines() {
@@ -38,7 +41,13 @@ impl SaveData {
                 match key.trim() {
                     "endless_best" => s.endless_best = value.trim().parse().unwrap_or(0),
                     "unlocked" => s.unlocked = value.trim().parse().unwrap_or(1),
-                    "muted" => s.muted = value.trim() == "1",
+                    "muted" => {
+                        s.muted = value.trim() == "1";
+                        // Saves from before there was music: if you wanted
+                        // silence, you still do. A "music" line overrides it.
+                        s.music = !s.muted;
+                    }
+                    "music" => s.music = value.trim() == "1",
                     "level_stars" => {
                         for (i, v) in value.split(',').enumerate().take(levels) {
                             s.level_stars[i] = v.trim().parse::<u8>().unwrap_or(0).min(3);
@@ -66,13 +75,19 @@ impl SaveData {
         let bests: Vec<String> = self.level_best.iter().map(|b| b.to_string()).collect();
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
         let text = format!(
-            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\nmuted={}\n",
+            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\nmuted={}\nmusic={}\n",
             self.endless_best,
             self.unlocked,
             bests.join(","),
             stars.join(","),
-            if self.muted { 1 } else { 0 }
+            self.muted as u8,
+            self.music as u8
         );
-        let _ = std::fs::write(path, text);
+        // Write a new file and swap it in, so being closed halfway through
+        // can't leave a damaged save.
+        let tmp = path.with_extension("tmp");
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
     }
 }

@@ -6,6 +6,7 @@ use crate::config::*;
 use crate::effects::Effects;
 use crate::grid::{Cell, Grid};
 use crate::levels::{self, Goal};
+use crate::touch::{AimHistory, Finger};
 use crate::ui::Input;
 use macroquad::prelude::*;
 use std::f32::consts::PI;
@@ -84,8 +85,25 @@ pub struct Game {
     /// Where the current aim would land, and dots along the way.
     pub preview: Option<(usize, usize)>,
     pub aim_path: Vec<Vec2>,
+    /// Touch: a finger is aiming, so the guide is shown.
+    pub aiming: bool,
+    /// Touch: the finger has slid down to where lifting it won't shoot.
+    pub cancelling: bool,
+    grab: Grab,
+    aims: AimHistory,
+    /// Seconds a lifted shot will still wait for the previous one to land.
+    fire_wait: f32,
     warned: bool,
     last_mouse: Vec2,
+}
+
+/// What the finger took hold of when it touched down.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Grab {
+    Nothing,
+    Aim,
+    /// The loaded or next bubble: lifting swaps them, sliding up aims instead.
+    Bubbles,
 }
 
 fn pick_from(colors: &[u8]) -> u8 {
@@ -103,6 +121,11 @@ pub fn advance(pos: &mut Vec2, dir: &mut Vec2, dist: f32) {
         pos.x = 2.0 * (VW - R) - pos.x;
         dir.x = -dir.x.abs();
     }
+}
+
+/// How far to follow an aim, in 4-pixel steps; further from a lower cannon.
+fn trace_steps() -> usize {
+    (450.0 * shooter_pos().y / SHOOTER_Y) as usize
 }
 
 pub fn dir_of(angle: f32) -> Vec2 {
@@ -137,6 +160,11 @@ impl Game {
             end_timer: 0.0,
             preview: None,
             aim_path: Vec::new(),
+            aiming: false,
+            cancelling: false,
+            grab: Grab::Nothing,
+            aims: AimHistory::default(),
+            fire_wait: 0.0,
             warned: false,
             last_mouse: Vec2::ZERO,
         };
@@ -233,7 +261,7 @@ impl Game {
     pub fn trace(&self, angle: f32) -> Option<Vec2> {
         let mut pos = shooter_pos();
         let mut dir = dir_of(angle);
-        for _ in 0..450 {
+        for _ in 0..trace_steps() {
             advance(&mut pos, &mut dir, 4.0);
             if self.grid.hits(pos) {
                 return Some(pos);
@@ -266,15 +294,16 @@ impl Game {
 
         // Aim. The mouse takes over whenever it moves; arrow keys (Shift for
         // fine control) and the mouse wheel nudge the angle for precise shots.
-        if input.mouse.distance(self.last_mouse) > 0.5 {
-            let d = input.mouse - shooter_pos();
-            let mut a = (-d.y).atan2(d.x);
-            if a < 0.0 {
-                a = if d.x < 0.0 { PI - MIN_ANGLE } else { MIN_ANGLE };
+        let mut touch_fire = false;
+        let mut touch_swap = false;
+        if touch_mode() {
+            (touch_fire, touch_swap) = self.touch(input.finger);
+        } else {
+            if input.mouse.distance(self.last_mouse) > 0.5 {
+                self.aim_at(input.mouse);
             }
-            self.angle = a;
+            self.last_mouse = input.mouse;
         }
-        self.last_mouse = input.mouse;
         let mut turn = 0.0;
         if is_key_down(KeyCode::Left) || is_key_down(KeyCode::A) {
             turn += 1.0;
@@ -318,18 +347,22 @@ impl Game {
         }
         self.warned = warn;
 
+        // A finger lifted just before the last bubble landed still shoots.
+        self.fire_wait = if touch_fire { TOUCH_FIRE_WAIT } else { self.fire_wait - dt };
         if self.shot.is_none() {
-            let fire = input.left
+            let fire = (input.left && !touch_mode())
+                || self.fire_wait > 0.0
                 || is_key_pressed(KeyCode::Up)
                 || is_key_pressed(KeyCode::W)
                 || is_key_pressed(KeyCode::Enter);
             if fire {
                 let ammo = self.take_ammo();
                 self.shot = Some(Shot { pos: shooter_pos(), dir: self.aim_dir(), ammo, trail: Vec::new() });
+                self.fire_wait = 0.0;
                 self.fx.recoil = 1.0;
                 self.fx.muzzle = 1.0;
                 audio.play(Sfx::Shoot);
-            } else if input.right || is_key_pressed(KeyCode::Space) {
+            } else if input.right || touch_swap || is_key_pressed(KeyCode::Space) {
                 self.swap();
                 audio.play(Sfx::Click);
             }
@@ -360,6 +393,63 @@ impl Game {
         }
     }
 
+    fn aim_at(&mut self, target: Vec2) {
+        let d = target - shooter_pos();
+        let mut a = (-d.y).atan2(d.x);
+        if a < 0.0 {
+            a = if d.x < 0.0 { PI - MIN_ANGLE } else { MIN_ANGLE };
+        }
+        self.angle = a;
+    }
+
+    /// Slide to aim, lift to shoot. Sliding down to the cannon before lifting
+    /// cancels; tapping the bubbles swaps them. Returns (fire, swap).
+    fn touch(&mut self, finger: Option<Finger>) -> (bool, bool) {
+        let Some(f) = finger else {
+            self.release_touch();
+            return (false, false);
+        };
+        let now = self.fx.time;
+        if f.pressed {
+            self.aims.clear();
+            self.grab = if pause_button().contains(f.start) {
+                Grab::Nothing
+            } else if f.start.distance(shooter_pos()) < 46.0 || f.start.distance(next_pos()) < 48.0 {
+                Grab::Bubbles
+            } else {
+                Grab::Aim
+            };
+        }
+        let above = f.pos.y < shooter_pos().y - 45.0;
+        if self.grab == Grab::Bubbles && above {
+            self.grab = Grab::Aim;
+        }
+        self.aiming = self.grab == Grab::Aim && above && !f.cancelled;
+        self.cancelling = self.grab == Grab::Aim && !above && !f.cancelled;
+
+        let mut result = (false, false);
+        if self.aiming {
+            let at = if f.released { self.aims.settled(now, f.pos) } else { f.pos };
+            self.aim_at(at);
+            self.aims.push(now, f.pos);
+            result.0 = f.released;
+        }
+        if f.released {
+            result.1 = self.grab == Grab::Bubbles;
+        }
+        if f.released || f.cancelled {
+            self.release_touch();
+        }
+        result
+    }
+
+    /// Forgets the finger without shooting (also used when the game pauses).
+    pub fn release_touch(&mut self) {
+        self.grab = Grab::Nothing;
+        self.aiming = false;
+        self.cancelling = false;
+    }
+
     /// Advances the ceiling timer (levels with `timer:`).
     pub fn tick(&mut self, dt: f32, audio: &Audio) {
         if self.drop_every <= 0.0 || self.status != Status::Playing {
@@ -381,7 +471,7 @@ impl Game {
         self.preview = None;
         let mut pos = shooter_pos();
         let mut dir = self.aim_dir();
-        for i in 0..450 {
+        for i in 0..trace_steps() {
             advance(&mut pos, &mut dir, 4.0);
             if self.grid.hits(pos) {
                 self.preview = self.grid.snap_cell(pos);
@@ -919,6 +1009,57 @@ mod tests {
         g.drop_every = 5.0;
         g.tick(5.1, &Audio::silent());
         assert_eq!(g.grid.cells[1][0], Cell::Color(0));
+    }
+
+    fn finger(pos: Vec2, start: Vec2, pressed: bool, released: bool) -> Option<Finger> {
+        Some(Finger { pos, start, pressed, released, cancelled: false })
+    }
+
+    #[test]
+    fn sliding_aims_and_lifting_shoots() {
+        let mut g = empty_game();
+        let at = vec2(100.0, 300.0);
+        assert_eq!(g.touch(finger(at, at, true, false)), (false, false));
+        assert!(g.aiming && g.angle > PI / 2.0);
+        let to = vec2(400.0, 300.0);
+        g.touch(finger(to, at, false, false));
+        assert!(g.angle < PI / 2.0);
+        assert_eq!(g.touch(finger(to, at, false, true)), (true, false));
+        assert!(!g.aiming);
+    }
+
+    #[test]
+    fn sliding_down_to_the_cannon_cancels_the_shot() {
+        let mut g = empty_game();
+        let at = vec2(100.0, 300.0);
+        g.touch(finger(at, at, true, false));
+        let low = shooter_pos() + vec2(120.0, 20.0);
+        g.touch(finger(low, at, false, false));
+        assert!(g.cancelling && !g.aiming);
+        assert_eq!(g.touch(finger(low, at, false, true)), (false, false));
+    }
+
+    #[test]
+    fn tapping_the_bubbles_swaps_and_dragging_up_from_them_aims() {
+        let mut g = empty_game();
+        for at in [shooter_pos(), next_pos()] {
+            assert_eq!(g.touch(finger(at, at, true, true)), (false, true));
+        }
+        let up = vec2(240.0, 200.0);
+        g.touch(finger(shooter_pos(), shooter_pos(), true, false));
+        assert_eq!(g.touch(finger(up, shooter_pos(), false, true)), (true, false));
+    }
+
+    #[test]
+    fn a_cancelled_touch_or_the_pause_button_never_shoots() {
+        let mut g = empty_game();
+        let at = vec2(100.0, 300.0);
+        g.touch(finger(at, at, true, false));
+        let gone = Finger { pos: at, start: at, pressed: false, released: false, cancelled: true };
+        assert_eq!(g.touch(Some(gone)), (false, false));
+        let p = pause_button().center();
+        assert_eq!(g.touch(finger(p, p, true, false)), (false, false));
+        assert_eq!(g.touch(finger(at, p, false, true)), (false, false));
     }
 
     #[test]

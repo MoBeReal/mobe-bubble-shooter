@@ -192,7 +192,7 @@ impl Effects {
                 }
             }
         }
-        self.particles.retain(|p| p.life > 0.0 && p.pos.y < VH + 2.0 * R);
+        self.particles.retain(|p| p.life > 0.0 && p.pos.y < layout().view.bottom() + 2.0 * R);
         for (pos, look) in bursts {
             self.burst(pos, look);
         }

@@ -1,6 +1,6 @@
 # MoBe Bubble Shooter
 
-A bubble shooter for Windows with 40 levels in four worlds and an endless mode, written in Rust with [macroquad](https://macroquad.rs).
+A bubble shooter for Windows and Android with 40 levels in four worlds and an endless mode, written in Rust with [macroquad](https://macroquad.rs).
 
 ![A level in MoBe Bubble Shooter](docs/screenshot.png)
 
@@ -14,6 +14,10 @@ To build it yourself, install [Rust](https://rustup.rs) and run this in the proj
 cargo run --release
 ```
 
+### Android
+
+Open the `MoBeBubbleShooter-…-android.apk` file on the phone and allow installing from that app when Android asks. It needs Android 8 or newer and a 64-bit ARM phone. See [Building for Android](#building-for-android) to make the file yourself.
+
 ## How to play
 
 Match three or more of the same colour to pop them. Anything left hanging falls off for bonus points. Each shot that pops nothing uses up one of the dots in the top-right; when they run out, a new row drops in. Don't let the bubbles cross the red line.
@@ -26,10 +30,24 @@ Match three or more of the same colour to pop them. Anything left hanging falls 
 | Left click, Up, W or Enter | Shoot |
 | Right click / Space | Swap current and next bubble |
 | Esc | Pause (frees the mouse); from the pause screen you can quit to the menu |
-| M | Sound on/off |
+| M | Sound effects on/off |
+| N | Music on/off |
 | 1 / 2 / 3 / 0 | *Debug builds only:* load a bomb / rainbow / paint bubble; 0 wins the current level |
 
 While you're playing, the mouse cursor is kept inside the game window so the aim never lets go at the edge. It's released on menus, on the end screen and while paused. Switching to another window (Alt-Tab) pauses the game automatically, so the click that brings you back can't fire a shot by accident.
+
+### On a phone
+
+| Touch | Action |
+|---|---|
+| Slide anywhere above the cannon | Aim |
+| Lift your finger | Shoot |
+| Slide down to the cannon, then lift | Cancel the shot |
+| Tap the next or loaded bubble | Swap them |
+| Pause button, or Back | Pause; Back again resumes |
+| Back on the main menu | Leave the game |
+
+Leaving the app for any reason pauses the game. If Android closes the app while it's in the background, saved progress is kept but the game in progress is not.
 
 ## Modes
 
@@ -77,12 +95,38 @@ Clearing 8 or more bubbles with one shot earns a special as your next bubble. Th
 | `src/effects.rs` | Visual-only: particles, wobble springs, score popups, shake |
 | `src/render.rs` | Drawing the background, board, cannon, particles, HUD, menus and overlays |
 | `src/gfx.rs` | Generated bubble sprites, the font, shaders (bloom, shockwave, wobble, vignette, danger glow, rainbow) and the render-to-texture pipeline |
-| `src/platform.rs` | Window focus and keeping the cursor in the window (Windows) |
+| `src/platform.rs` | Window focus and keeping the cursor in the window (Windows); system bars, visibility and leaving the app (Android) |
+| `src/touch.rs` | Tracks the aiming finger and steadies the aim as it lifts |
+| `android/` | The Android app around the game: Java shell, manifest, icon and build script |
 | `src/audio.rs` | Sound effects, synthesized in code at start-up (no asset files) |
+| `src/music.rs` | The background music, composed and synthesized in code |
 | `src/levels.rs` | Loads and checks `assets/levels.txt` (worlds, goals, limits, par) |
 | `src/bot.rs` | Automated test player and balance reports (test builds only) |
-| `src/save.rs` | Best scores, unlocked levels and the sound setting |
+| `src/save.rs` | Best scores, unlocked levels and the sound and music settings |
 | `src/ui.rs` | Crisp text at any window size, buttons, input |
+
+### Building for Android
+
+You need Python 3, [Rust](https://rustup.rs), a JDK (11 or newer) and the Android SDK. In Android Studio's SDK Manager, install a platform (API 34 or newer), the build tools and the NDK. Then:
+
+```
+rustup target add aarch64-linux-android
+python android/build.py
+```
+
+The app lands in `android/build`. Add `--install` to put it straight on a phone connected with USB debugging on.
+
+The first build creates a signing key in `android/signing`, which git ignores. Android only accepts an update signed with the same key, so back that folder up and never publish it.
+
+To try the phone layout on a computer, run a debug build with `MOBE_PHONE=1` set; the mouse stands in for a finger. In PowerShell: `$env:MOBE_PHONE=1; cargo run`.
+
+#### Android builds on GitHub
+
+`.github/workflows/build.yml` builds the Android app next to the Windows one. To sign it with your own key, add a repository secret named `ANDROID_KEYSTORE_BASE64` holding `android/signing/release.keystore` encoded as Base64. Without the secret, the workflow only checks that the app builds and doesn't publish it.
+
+### Music
+
+The tune is original to this game and generated when it starts, so there's no audio file. The notes are at the top of `src/music.rs`, and its volume is `MUSIC_VOLUME` in `src/config.rs`. To hear it on its own, run `cargo test --release export_music -- --ignored`, which writes `target/music.wav`.
 
 ### Making levels
 
@@ -121,6 +165,7 @@ Tuning starts in `gfx.rs`: bloom threshold (`BRIGHT`), `bloom_amount`, vignette 
 ### Save file
 
 - Windows: `%APPDATA%\bubble_shooter\save.txt`
+- Android: the app's private storage, removed if you uninstall the app
 - macOS/Linux: `~/.local/share/bubble_shooter/save.txt`
 
 Delete it to reset progress.
