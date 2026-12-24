@@ -116,13 +116,13 @@ python android/build.py
 
 The app lands in `android/build`. Add `--install` to put it straight on a phone connected with USB debugging on.
 
-The first build creates a signing key in `android/signing`, which git ignores. Android only accepts an update signed with the same key, so back that folder up and never publish it.
+Android only accepts an update signed with the same key as the installed app. To sign with your key, set the environment variables `KEYSTORE` (the key file) and `KEYSTORE_PASSWORD` first. Without them the app gets a temporary key, which is fine for trying it out. Keep your key file outside this folder, back it up, and never publish it or its password.
 
 To try the phone layout on a computer, run a debug build with `MOBE_PHONE=1` set; the mouse stands in for a finger. In PowerShell: `$env:MOBE_PHONE=1; cargo run`.
 
 #### Android builds on GitHub
 
-`.github/workflows/build.yml` builds the Android app next to the Windows one. To sign it with your own key, add a repository secret named `ANDROID_KEYSTORE_BASE64` holding `android/signing/release.keystore` encoded as Base64. Without the secret, the workflow only checks that the app builds and doesn't publish it.
+`.github/workflows/build.yml` builds the Android app next to the Windows one. To sign it with your own key, add two repository secrets: `ANDROID_KEYSTORE`, the key file encoded as Base64, and `ANDROID_KEYSTORE_PASSWORD`, its password. Then put the SHA-256 fingerprint of the key's certificate in `SIGNING_CERT` in that file, in lowercase and without colons: the build stops if the app is signed with any other key. Without the secrets, the workflow only checks that the app builds, and a release stops.
 
 ### Music
 

@@ -9,9 +9,17 @@ Manager installs those three. Then:
     python android/build.py            build the .apk
     python android/build.py --install  ...and install it on a connected phone
 
-The first build creates a signing key in android/signing. Android only accepts
-an update signed with the same key, so keep a backup of that folder. It is
-ignored by git and must never be published.
+Android only accepts an update signed with the same key as the installed app.
+To sign with your key, set these environment variables:
+
+    KEYSTORE            the key file
+    KEYSTORE_PASSWORD   its password
+    KEYSTORE_CERT       optional: stop if the key isn't the one with this
+                        SHA-256 fingerprint
+
+Without them, a temporary key is made in android/build: fine for trying the
+app, but it can't update an app signed with another key. Never publish your
+key file or its password.
 """
 
 import os
@@ -25,8 +33,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "build"
-KEY = HERE / "signing" / "release.keystore"
-KEY_PASSWORD = "bubbleshooter"  # the key file itself is what must stay private
 TARGET = "aarch64-linux-android"
 MIN_SDK = 26
 TARGET_SDK = 34
@@ -110,6 +116,38 @@ def build_library(sdk):
     return target_dir / TARGET / "release" / "libbubbleshooter.so"
 
 
+def signing_key():
+    """The key file and its password: yours if KEYSTORE is set, or else a temporary one."""
+    if os.environ.get("KEYSTORE"):
+        key, password = Path(os.environ["KEYSTORE"]), os.environ.get("KEYSTORE_PASSWORD")
+        if not key.is_file():
+            fail(f"KEYSTORE is set, but there is no file at {key}")
+        if not password:
+            fail("KEYSTORE is set, but KEYSTORE_PASSWORD isn't")
+        return key, password
+    print("  KEYSTORE isn't set: using a temporary key, which can't update an app signed with another one")
+    key, password = OUT / "temporary.keystore", "temporary"
+    if not key.exists():
+        run(java_tool("keytool"), "-genkeypair", "-keystore", key, "-storetype", "PKCS12", "-storepass", password,
+            "-alias", "temporary", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+            "-dname", "CN=MoBe Bubble Shooter test")
+    return key, password
+
+
+def check_signature(apksigner, apk):
+    """Stops if KEYSTORE_CERT is set and the app is signed with another key."""
+    expected = os.environ.get("KEYSTORE_CERT", "").lower()
+    if not expected:
+        return
+    command = [str(apksigner), "verify", "--print-certs", str(apk)]
+    if WINDOWS:
+        command = ["cmd", "/c", *command]
+    result = subprocess.run(command, stdout=subprocess.PIPE, universal_newlines=True)
+    if result.returncode or f"certificate sha-256 digest: {expected}" not in result.stdout.lower():
+        apk.unlink()
+        fail("the app isn't signed with the key that KEYSTORE_CERT names")
+
+
 def main():
     version = re.search(r'^version = "(\d+)\.(\d+)\.(\d+)"', (ROOT / "Cargo.toml").read_text(), re.M)
     if not version:
@@ -153,13 +191,12 @@ def main():
         apk.write(library, "lib/arm64-v8a/libbubbleshooter.so")
     aligned = OUT / "aligned.apk"
     run(tool(tools, "zipalign"), "-f", "4", unsigned, aligned)
-    if not KEY.exists():
-        KEY.parent.mkdir(exist_ok=True)
-        run(java_tool("keytool"), "-genkeypair", "-keystore", KEY, "-storetype", "PKCS12", "-storepass", KEY_PASSWORD,
-            "-alias", "release", "-keyalg", "RSA", "-keysize", "3072", "-validity", "18250",
-            "-dname", "CN=MoBe Bubble Shooter")
+    key, password = signing_key()
     apk = OUT / f"MoBeBubbleShooter-v{name}-android.apk"
-    run(tool(tools, "apksigner"), "sign", "--ks", KEY, "--ks-pass", f"pass:{KEY_PASSWORD}", "--out", apk, aligned)
+    apksigner = tool(tools, "apksigner")
+    run(apksigner, "sign", "--ks", key, "--ks-pass", "env:KEYSTORE_PASSWORD", "--out", apk, aligned,
+        env={**os.environ, "KEYSTORE_PASSWORD": password})
+    check_signature(apksigner, apk)
     print(f"\nBuilt {apk.relative_to(ROOT)} ({apk.stat().st_size / 1e6:.1f} MB)")
 
     if "--install" in sys.argv:
