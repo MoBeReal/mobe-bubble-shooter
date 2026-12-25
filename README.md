@@ -24,12 +24,12 @@ Match three or more of the same colour to pop them. Anything left hanging falls 
 
 | Control | Action |
 |---|---|
-| Mouse | Aim (the dotted line and outline show where the bubble will land) |
+| Mouse | Aim (the dotted line and outline show where the bubble will land, and rings mark what it would pop) |
 | Mouse wheel | Nudge the aim half a degree per notch, for precise shots |
 | Left / Right arrows (or A / D) | Turn the aim; hold Shift for fine control |
 | Left click, Up, W or Enter | Shoot |
 | Right click / Space | Swap current and next bubble |
-| Esc | Pause (frees the mouse); from the pause screen you can quit to the menu |
+| Esc | Pause (frees the mouse); from the pause screen you can restart or quit to the menu |
 | M | Sound effects on/off |
 | N | Music on/off |
 | 1 / 2 / 3 / 0 | *Debug builds only:* load a bomb / rainbow / paint bubble; 0 wins the current level |
@@ -52,7 +52,7 @@ Leaving the app for any reason pauses the game. If Android closes the app while 
 ## Modes
 
 - **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and stones start appearing in new rows after 5,000. Clearing the board gives +1,000 and a fresh set of rows.
-- **Levels**: 40 hand-made levels in four worlds (Basics, Stars, Ice and Fire, Pressure). Each world introduces a new idea and ends with a harder board. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par.
+- **Levels**: 40 hand-made levels in four worlds (Basics, Stars, Ice and Fire, Pressure). Each world introduces a new idea and ends with a harder board. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one.
 
 ## Scoring
 

@@ -290,6 +290,11 @@ async fn main() {
                     quiet = true;
                     match render::pause_overlay(&save, &input) {
                         Some(render::PauseAction::Resume) => *paused = false,
+                        Some(render::PauseAction::Restart) => {
+                            audio.play(Sfx::Click);
+                            record(&mut save, game);
+                            next = Some(play(game.mode, &save));
+                        }
                         Some(render::PauseAction::Sound) => {
                             toggle_sound(&mut audio, &mut save);
                             audio.play(Sfx::Click);

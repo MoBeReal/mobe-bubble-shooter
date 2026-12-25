@@ -221,6 +221,13 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
             let wave = 1.0 + 0.35 * ((t * 8.0 - i as f32 * 0.5).sin()).max(0.0);
             draw_circle(p.x, p.y, 2.3 * wave, Color::new(1.0, 1.0, 1.0, a));
         }
+        // Ring the bubbles this shot would pop.
+        for &(r, c) in &g.targets {
+            let p = g.grid.cell_pos(r, c) + g.fx.offset[r][c] + shake;
+            let pulse = 0.5 + 0.5 * (t * 6.0).sin();
+            gfx::glow(p, R * 1.5, Color::new(1.0, 1.0, 1.0, 0.12 + 0.12 * pulse));
+            draw_circle_lines(p.x, p.y, R - 1.5, 2.0, Color::new(1.0, 1.0, 1.0, 0.5 + 0.35 * pulse));
+        }
         if let Some((r, c)) = g.preview {
             let p = g.grid.cell_pos(r, c) + shake;
             let pulse = 0.5 + 0.5 * (t * 6.0).sin();
@@ -396,7 +403,9 @@ fn draw_cannon(g: &Game) {
     };
     if let (Some(name), true) = (special, g.shot.is_none()) {
         let bob = (t * 4.0).sin() * 2.0;
-        ui::text_shadowed(name, s.x + 108.0, s.y + 8.0 + bob, 20.0, 1.0, ACCENT);
+        // Above the shots-left counter, on levels that have one.
+        let y = if g.shots_left.is_some() { s.y - 22.0 } else { s.y + 8.0 };
+        ui::text_shadowed(name, s.x + 108.0, y + bob, 20.0, 1.0, ACCENT);
     }
 }
 
@@ -475,6 +484,25 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
         }
     }
 
+    // The stars a level would earn now, and the shots before one is lost.
+    if let (Mode::Level(i), Status::Playing) = (g.mode, g.status) {
+        let level = &levels::all()[i];
+        let p = vec2(48.0, shooter_pos().y + 8.0);
+        // The shot about to be fired counts, so this is the best still possible.
+        let best = level.rating(g.shots + 1);
+        for s in 0..3u8 {
+            let on = s < best;
+            let c = if on { ACCENT } else { Color::new(1.0, 1.0, 1.0, 0.15) };
+            draw_star(p + vec2((s as f32 - 1.0) * 19.0, 0.0), 8.5, c, 0.0);
+        }
+        let dim = Color::new(1.0, 1.0, 1.0, 0.55);
+        match level.shots_before_star_lost(g.shots + 1).map(|n| n + 1) {
+            Some(1) => ui::text_centered("last shot", p.x, p.y + 25.0, 12.0, Color::new(1.0, 0.6, 0.4, 0.95)),
+            Some(n) => ui::text_centered(&format!("within {n} shots"), p.x, p.y + 25.0, 12.0, dim),
+            None => {}
+        }
+    }
+
     // Shots left, beside the cannon.
     if let Some(n) = g.shots_left {
         let p = vec2(shooter_pos().x + 112.0, shooter_pos().y + 22.0);
@@ -521,7 +549,8 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
     let won = g.status == Status::Won;
     let rated = won && matches!(g.mode, Mode::Level(_));
     let extra = if rated { 46.0 } else { 0.0 };
-    let panel = Rect::new(50.0, 190.0 + slide, VW - 100.0, 330.0 + extra);
+    let shots_line = if rated { 20.0 } else { 0.0 };
+    let panel = Rect::new(50.0, 190.0 + slide, VW - 100.0, 330.0 + extra + shots_line);
     ui::card(panel, 18.0, PANEL);
 
     let last_level = matches!(g.mode, Mode::Level(i) if i + 1 == levels::all().len());
@@ -546,6 +575,13 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
         y += extra;
     }
     ui::text_shadowed(&format!("Score {}", g.score), VW / 2.0, y + 50.0, 28.0, 1.0, WHITE);
+    if let (true, Mode::Level(i)) = (rated, g.mode) {
+        let par = levels::all()[i].par;
+        let s = if g.shots == 1 { "" } else { "s" };
+        let text = if g.rating < 3 { format!("{} shots  -  3 stars takes {par}", g.shots) } else { format!("{} shot{s}", g.shots) };
+        ui::text_centered(&text, VW / 2.0, y + 73.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.65));
+        y += shots_line;
+    }
     if new_best {
         let shine = 0.8 + 0.2 * (g.end_timer * 6.0).sin();
         gfx::glow(vec2(VW / 2.0, y + 76.0), 70.0, with_alpha(ACCENT, 0.25));
@@ -570,6 +606,7 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
 
 pub enum PauseAction {
     Resume,
+    Restart,
     Menu,
     Sound,
     Music,
@@ -591,20 +628,24 @@ pub fn pause_overlay(save: &SaveData, input: &Input) -> Option<PauseAction> {
 }
 
 fn pause_panel(save: &SaveData, input: &Input) -> Option<PauseAction> {
-    let panel = Rect::new(70.0, 230.0, VW - 140.0, 312.0);
+    let panel = Rect::new(70.0, 230.0, VW - 140.0, 370.0);
     ui::card(panel, 18.0, PANEL);
     ui::text_shadowed("Paused", VW / 2.0, 285.0, 38.0, 1.0, WHITE);
     let how = if touch_mode() { "Your game is waiting for you." } else { "Mouse released. Esc or Resume to continue." };
     ui::text_centered(how, VW / 2.0, 314.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.55));
     let b1 = Rect::new(VW / 2.0 - 110.0, 338.0, 220.0, 50.0);
-    let b2 = Rect::new(VW / 2.0 - 110.0, 402.0, 220.0, 50.0);
+    let b2 = Rect::new(VW / 2.0 - 110.0, 400.0, 220.0, 50.0);
+    let b3 = Rect::new(VW / 2.0 - 110.0, 462.0, 220.0, 50.0);
     if ui::button(b1, "Resume", 22.0, input, true) {
         return Some(PauseAction::Resume);
     }
-    if ui::button(b2, "Quit to menu", 22.0, input, true) {
+    if ui::button(b2, "Restart", 22.0, input, true) {
+        return Some(PauseAction::Restart);
+    }
+    if ui::button(b3, "Quit to menu", 22.0, input, true) {
         return Some(PauseAction::Menu);
     }
-    match sound_switches(save, 470.0, 260.0, input) {
+    match sound_switches(save, 530.0, 260.0, input) {
         (true, _) => return Some(PauseAction::Music),
         (_, true) => return Some(PauseAction::Sound),
         _ => {}

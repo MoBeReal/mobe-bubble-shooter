@@ -73,10 +73,26 @@ impl Level {
     pub fn rating(&self, shots: u32) -> u8 {
         if self.par == 0 || shots <= self.par {
             3
-        } else if shots <= self.par + (self.par / 4).max(3) {
+        } else if shots <= self.two_star_limit() {
             2
         } else {
             1
+        }
+    }
+
+    /// The most shots that still earn two stars.
+    fn two_star_limit(&self) -> u32 {
+        self.par + (self.par / 4).max(3)
+    }
+
+    /// After `shots` shots, how many are left before the next star is lost, or
+    /// None if finishing now can't cost any more stars.
+    pub fn shots_before_star_lost(&self, shots: u32) -> Option<u32> {
+        match self.rating(shots) {
+            _ if self.par == 0 => None,
+            3 => Some(self.par - shots),
+            2 => Some(self.two_star_limit() - shots),
+            _ => None,
         }
     }
 }
@@ -185,6 +201,11 @@ mod tests {
             if l.par > 0 {
                 assert_eq!(l.rating(l.par + 1), 2, "{}", l.name);
                 assert_eq!(l.rating(l.par + 100), 1, "{}", l.name);
+                assert_eq!(l.shots_before_star_lost(0), Some(l.par));
+                let more = l.shots_before_star_lost(l.par + 1).unwrap();
+                assert_eq!(l.rating(l.par + 1 + more), 2);
+                assert_eq!(l.rating(l.par + 2 + more), 1);
+                assert_eq!(l.shots_before_star_lost(l.par + 100), None);
             }
         }
     }

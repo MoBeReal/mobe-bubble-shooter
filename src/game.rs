@@ -85,6 +85,8 @@ pub struct Game {
     /// Where the current aim would land, and dots along the way.
     pub preview: Option<(usize, usize)>,
     pub aim_path: Vec<Vec2>,
+    /// Bubbles the aimed shot would pop, blast or repaint.
+    pub targets: Vec<(usize, usize)>,
     /// Touch: a finger is aiming, so the guide is shown.
     pub aiming: bool,
     /// Touch: the finger has slid down to where lifting it won't shoot.
@@ -160,6 +162,7 @@ impl Game {
             end_timer: 0.0,
             preview: None,
             aim_path: Vec::new(),
+            targets: Vec::new(),
             aiming: false,
             cancelling: false,
             grab: Grab::Nothing,
@@ -468,6 +471,7 @@ impl Game {
     /// Traces the aim (with bounces) to find the landing cell and guide dots.
     fn compute_preview(&mut self) {
         self.aim_path.clear();
+        self.targets.clear();
         self.preview = None;
         let mut pos = shooter_pos();
         let mut dir = self.aim_dir();
@@ -475,12 +479,36 @@ impl Game {
             advance(&mut pos, &mut dir, 4.0);
             if self.grid.hits(pos) {
                 self.preview = self.grid.snap_cell(pos);
+                if let Some(cell) = self.preview {
+                    self.targets = self.targets_at(cell, pos);
+                }
                 return;
             }
             if i > 8 && i % 5 == 0 {
                 self.aim_path.push(pos);
             }
         }
+    }
+
+    /// What the loaded bubble would hit if it landed at `pos` in the empty
+    /// `cell`: the group it would pop, a bomb's blast, or the group that paint
+    /// would recolour. Empty if it would only stick.
+    fn targets_at(&self, (r, c): (usize, usize), pos: Vec2) -> Vec<(usize, usize)> {
+        let k = match self.current {
+            Ammo::Bomb => return self.cells_within(self.grid.cell_pos(r, c), BOMB_RADIUS),
+            Ammo::Paint(_) => return self.paint_group(r, c, pos),
+            Ammo::Rainbow => self.best_neighbor_color(r, c),
+            Ammo::Color(k) => Some(k),
+        };
+        let Some(k) = k else { return Vec::new() };
+        let mut grid = self.grid.clone();
+        grid.cells[r][c] = Cell::Color(k);
+        let mut group = grid.group(r, c);
+        if group.len() < 3 {
+            return Vec::new();
+        }
+        group.retain(|&cell| cell != (r, c));
+        group
     }
 
     // ----- Landing and resolution ------------------------------------------------
@@ -499,7 +527,7 @@ impl Game {
             }
             Ammo::Color(k) => self.place(r, c, k, pos),
             Ammo::Rainbow => {
-                let k = self.rainbow_color(r, c);
+                let k = self.best_neighbor_color(r, c).unwrap_or_else(|| self.pick_color());
                 self.place(r, c, k, pos);
                 for i in 0..MAX_COLORS as u8 {
                     self.fx.sparks(cp, palette(i), 3);
@@ -507,21 +535,9 @@ impl Game {
                 audio.play(Sfx::Paint);
             }
             Ammo::Paint(k) => {
-                let target = self
-                    .grid
-                    .neighbors(r, c)
-                    .into_iter()
-                    .filter(|&(nr, nc)| matches!(self.grid.cells[nr][nc], Cell::Color(_)))
-                    .min_by(|a, b| {
-                        let da = self.grid.cell_pos(a.0, a.1).distance(pos);
-                        let db = self.grid.cell_pos(b.0, b.1).distance(pos);
-                        da.total_cmp(&db)
-                    });
-                if let Some((tr, tc)) = target {
-                    for (gr, gc) in self.grid.group(tr, tc) {
-                        self.grid.cells[gr][gc] = Cell::Color(k);
-                        self.fx.sparks(self.grid.cell_pos(gr, gc), palette(k), 2);
-                    }
+                for (gr, gc) in self.paint_group(r, c, pos) {
+                    self.grid.cells[gr][gc] = Cell::Color(k);
+                    self.fx.sparks(self.grid.cell_pos(gr, gc), palette(k), 2);
                 }
                 self.place(r, c, k, pos);
                 audio.play(Sfx::Paint);
@@ -565,7 +581,8 @@ impl Game {
     }
 
     /// Neighbouring colour that would form the largest group from (r, c).
-    fn rainbow_color(&mut self, r: usize, c: usize) -> u8 {
+    fn best_neighbor_color(&self, r: usize, c: usize) -> Option<u8> {
+        let mut grid = self.grid.clone();
         let mut best: Option<(u8, usize)> = None;
         let mut tried = Vec::new();
         for (nr, nc) in self.grid.neighbors(r, c) {
@@ -574,15 +591,26 @@ impl Game {
                     continue;
                 }
                 tried.push(k);
-                self.grid.cells[r][c] = Cell::Color(k);
-                let n = self.grid.group(r, c).len();
-                self.grid.cells[r][c] = Cell::Empty;
+                grid.cells[r][c] = Cell::Color(k);
+                let n = grid.group(r, c).len();
                 if best.is_none_or(|b| n > b.1) {
                     best = Some((k, n));
                 }
             }
         }
-        best.map(|b| b.0).unwrap_or_else(|| self.pick_color())
+        best.map(|b| b.0)
+    }
+
+    /// The group that paint landing at `pos` in (r, c) recolours: the one with
+    /// the nearest neighbouring bubble.
+    fn paint_group(&self, r: usize, c: usize, pos: Vec2) -> Vec<(usize, usize)> {
+        let distance = |&(nr, nc): &(usize, usize)| self.grid.cell_pos(nr, nc).distance(pos);
+        self.grid
+            .neighbors(r, c)
+            .into_iter()
+            .filter(|&(nr, nc)| matches!(self.grid.cells[nr][nc], Cell::Color(_)))
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+            .map_or(Vec::new(), |(nr, nc)| self.grid.group(nr, nc))
     }
 
     /// Resolves a successful shot. `seed` (a matched group or a bomb blast) is
@@ -918,6 +946,23 @@ mod tests {
         assert_eq!(g.grid.cells[0][0], Cell::Empty);
         assert_eq!(g.grid.cells[0][1], Cell::Empty);
         assert_eq!(g.grid.cells[0][4], Cell::Color(0));
+    }
+
+    #[test]
+    fn the_aim_marks_exactly_what_would_pop() {
+        let mut g = empty_game();
+        g.grid.cells[0][0] = Cell::Color(0);
+        g.grid.cells[0][1] = Cell::Color(0);
+        g.grid.cells[0][3] = Cell::Color(1);
+        let at = g.grid.cell_pos(0, 2);
+        g.current = Ammo::Color(0);
+        assert_eq!(g.targets_at((0, 2), at).len(), 2);
+        g.current = Ammo::Rainbow;
+        assert_eq!(g.targets_at((0, 2), at).len(), 2);
+        g.current = Ammo::Color(1); // only two green: it would just stick
+        assert!(g.targets_at((0, 2), at).is_empty());
+        g.current = Ammo::Bomb;
+        assert_eq!(g.targets_at((0, 2), at).len(), 3);
     }
 
     #[test]
