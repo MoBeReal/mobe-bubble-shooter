@@ -1144,6 +1144,39 @@ fn records_page(save: &SaveData, input: &Input) -> Option<RecordsAction> {
     ui::button(Rect::new(275.0, 626.0, 145.0, 48.0), "Back", 20.0, input, true).then_some(RecordsAction::Back)
 }
 
+pub enum WeekAction {
+    Play(u32),
+    Back,
+}
+
+/// The latest daily challenges, today's first, with the stars earned.
+pub fn week(save: &SaveData, input: &Input) -> Option<WeekAction> {
+    draw_background(get_time() as f32, Color::new(0.2, 0.14, 0.23, 1.0));
+    placed(0.4, input, |input| week_page(save, input))
+}
+
+fn week_page(save: &SaveData, input: &Input) -> Option<WeekAction> {
+    let today = daily::today();
+    ui::text_shadowed("Daily challenge", VW / 2.0, 70.0, 36.0, 1.0, WHITE);
+    let note = format!("Next one in {} h. Only today's counts for your streak.", daily::hours_left());
+    ui::text_centered(&note, VW / 2.0, 98.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.6));
+    let mut action = None;
+    for i in 0..DAILY_WEEK {
+        let day = today - i;
+        let row = Rect::new(50.0, 120.0 + i as f32 * 68.0, VW - 100.0, 58.0);
+        if ui::button(row, "", 18.0, input, true) {
+            action = Some(WeekAction::Play(day));
+        }
+        ui::text(&daily::title(day), row.x + 20.0, row.y + 35.0, 17.0, if i == 0 { ACCENT } else { WHITE });
+        let stars = save.daily_stars_on(day);
+        draw_rating(vec2(row.right() - 48.0, row.y + 31.0), 9.0, stars.unwrap_or(0), [1.0; 3]);
+    }
+    if ui::button(Rect::new(VW / 2.0 - 90.0, 612.0, 180.0, 48.0), "Back", 22.0, input, true) {
+        action = Some(WeekAction::Back);
+    }
+    action
+}
+
 /// How to play: every special bubble and what it does. Returns true when Back
 /// is pressed.
 pub fn help(input: &Input) -> bool {

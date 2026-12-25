@@ -129,6 +129,8 @@ pub const CLEAR_BONUS: u32 = 1000;
 pub const RUSH_TIME: f32 = 120.0;
 /// Shots before a clock bubble turns to stone.
 pub const CLOCK_SHOTS: u8 = 9;
+/// How many daily challenges stay open to play, today's included.
+pub const DAILY_WEEK: u32 = 7;
 /// Losing a level this many times in a row offers to skip it.
 pub const LOSSES_TO_SKIP: u32 = 3;
 /// How Endless changes as the score climbs. Announced when it's reached.

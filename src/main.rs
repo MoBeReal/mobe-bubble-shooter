@@ -43,6 +43,8 @@ enum Screen {
     Records,
     Awards,
     Help,
+    /// The latest daily challenges.
+    Week,
     Play {
         game: Box<Game>,
         recorded: bool,
@@ -365,7 +367,10 @@ async fn main() {
                 }
                 Some(MenuAction::Daily) => {
                     audio.play(Sfx::Click);
-                    next = Some(play_or_resume(Mode::Daily(daily::today()), &save));
+                    // Straight to today's, until it's done.
+                    let today = daily::today();
+                    let done = save.daily_day == today && !waiting.daily;
+                    next = Some(if done { Screen::Week } else { play_or_resume(Mode::Daily(today), &save) });
                 }
                 Some(MenuAction::Records) => {
                     audio.play(Sfx::Click);
@@ -388,6 +393,18 @@ async fn main() {
                     next = Some(Screen::Awards);
                 }
                 Some(RecordsAction::Back) => {
+                    audio.play(Sfx::Click);
+                    next = Some(Screen::Menu);
+                }
+                None if esc => next = Some(Screen::Menu),
+                None => {}
+            },
+            Screen::Week => match render::week(&save, &input) {
+                Some(render::WeekAction::Play(day)) => {
+                    audio.play(Sfx::Click);
+                    next = Some(play_or_resume(Mode::Daily(day), &save));
+                }
+                Some(render::WeekAction::Back) => {
                     audio.play(Sfx::Click);
                     next = Some(Screen::Menu);
                 }
@@ -427,6 +444,7 @@ async fn main() {
                 let mode = game.mode;
                 let unlocked = save.unlocked;
                 let back = move || match mode {
+                    Mode::Daily(day) if day != daily::today() => Screen::Week,
                     Mode::Endless | Mode::Relaxed | Mode::Rush | Mode::Daily(_) => Screen::Menu,
                     Mode::Level(i) => Screen::LevelSelect { page: world_page(Some(i), unlocked) },
                 };
@@ -473,7 +491,9 @@ async fn main() {
                         losses = (i, if game.status == Status::Lost { before + 1 } else { 0 });
                     }
                     let counts = matches!(game.mode, Mode::Endless | Mode::Rush) || game.status == Status::Won;
-                    *new_best = counts && game.score > *old_best;
+                    // There's no best kept for an older daily to compare with.
+                    let old_daily = matches!(game.mode, Mode::Daily(day) if day != save.daily_day);
+                    *new_best = counts && !old_daily && game.score > *old_best;
                 }
                 post = render::draw_game(game, best_for(&save, game.mode));
 

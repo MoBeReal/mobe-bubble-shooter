@@ -93,7 +93,7 @@ pub fn level(day: u32) -> Level {
     }
     Level {
         world: 0,
-        name: format!("{}  -  {}", theme.name, date(day)),
+        name: title(day),
         goal: theme.goal,
         misses: 6,
         shots: None,
@@ -102,6 +102,11 @@ pub fn level(day: u32) -> Level {
         tip: "The same board for everyone today. How few shots can you do it in?".into(),
         rows,
     }
+}
+
+/// "Colourful Friday  -  25 Dec"
+pub fn title(day: u32) -> String {
+    format!("{}  -  {}", theme(day).name, date(day))
 }
 
 /// A won daily challenge in one line, to send to a friend.

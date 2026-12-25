@@ -3,7 +3,7 @@
 //!   Android: the app's private storage (MainActivity.java sets XDG_DATA_HOME)
 //!   Others:  ~/.local/share/bubble_shooter/save.txt
 
-use crate::config::VOLUME_STEPS;
+use crate::config::{DAILY_WEEK, VOLUME_STEPS};
 use crate::game::Tally;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +21,8 @@ pub struct SaveData {
     pub daily_shots: u32,
     pub daily_best: u32,
     pub daily_stars: u8,
+    /// Stars for the latest daily challenges beaten, whenever they were played.
+    pub daily_log: Vec<(u32, u8)>,
     /// Days in a row up to and including `daily_day`.
     pub daily_streak: u32,
     pub longest_streak: u32,
@@ -75,6 +77,7 @@ impl SaveData {
             daily_shots: 0,
             daily_best: 0,
             daily_stars: 0,
+            daily_log: Vec::new(),
             daily_streak: 0,
             longest_streak: 0,
             totals: Tally::default(),
@@ -106,6 +109,13 @@ impl SaveData {
                             s.daily_streak = streak;
                             s.longest_streak = longest;
                         }
+                    }
+                    "daily_log" => {
+                        let entry = |e: &str| {
+                            let (day, stars) = e.split_once(':')?;
+                            Some((day.trim().parse().ok()?, stars.trim().parse::<u8>().ok()?.min(3)))
+                        };
+                        s.daily_log = value.split(',').filter_map(entry).collect();
                     }
                     "totals" => s.totals = Tally::from_text(value).unwrap_or_default(),
                     "muted" => {
@@ -141,8 +151,20 @@ impl SaveData {
         s
     }
 
-    /// Notes a daily challenge beaten. An older day than the last one counts for nothing.
+    /// Stars earned on `day`'s daily challenge, if it was beaten lately.
+    pub fn daily_stars_on(&self, day: u32) -> Option<u8> {
+        self.daily_log.iter().find(|e| e.0 == day).map(|e| e.1)
+    }
+
+    /// Notes a daily challenge beaten. An older day than the last one only
+    /// goes in the log.
     pub fn daily_won(&mut self, day: u32, shots: u32, score: u32, stars: u8) {
+        let stars_before = self.daily_stars_on(day).unwrap_or(0);
+        self.daily_log.retain(|e| e.0 != day);
+        self.daily_log.push((day, stars.max(stars_before)));
+        self.daily_log.sort();
+        let extra = self.daily_log.len().saturating_sub(DAILY_WEEK as usize);
+        self.daily_log.drain(..extra);
         if day == self.daily_day {
             self.daily_shots = self.daily_shots.min(shots);
             self.daily_best = self.daily_best.max(score);
@@ -165,8 +187,9 @@ impl SaveData {
     pub fn store(&self) {
         let bests: Vec<String> = self.level_best.iter().map(|b| b.to_string()).collect();
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
+        let log: Vec<String> = self.daily_log.iter().map(|(day, stars)| format!("{day}:{stars}")).collect();
         let text = format!(
-            "endless_best={}\nrush_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{},{}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nsound_level={}\nmusic_level={}\n",
+            "endless_best={}\nrush_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{},{}\ndaily_log={}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nsound_level={}\nmusic_level={}\n",
             self.endless_best,
             self.rush_best,
             self.unlocked,
@@ -178,6 +201,7 @@ impl SaveData {
             self.daily_stars,
             self.daily_streak,
             self.longest_streak,
+            log.join(","),
             self.totals.to_text(),
             self.muted as u8,
             self.music as u8,
@@ -207,5 +231,10 @@ mod tests {
         assert_eq!((s.streak(101), s.streak(102), s.streak(103)), (2, 2, 0));
         s.daily_won(105, 10, 10, 1);
         assert_eq!((s.daily_streak, s.longest_streak), (1, 2));
+        assert_eq!(s.daily_log, [(99, 3), (100, 2), (101, 1), (105, 1)]);
+        for day in 106..120 {
+            s.daily_won(day, 9, 9, 3);
+        }
+        assert_eq!((s.daily_log.len(), s.daily_stars_on(119), s.daily_stars_on(105)), (7, Some(3), None));
     }
 }
