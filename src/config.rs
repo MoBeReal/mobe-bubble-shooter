@@ -136,12 +136,13 @@ pub const DAILY_WEEK: u32 = 7;
 /// Losing a level this many times in a row offers to skip it.
 pub const LOSSES_TO_SKIP: u32 = 3;
 /// How Endless changes as the score climbs. Announced when it's reached.
-pub const ENDLESS_STEPS: [(u32, Step); 10] = [
+pub const ENDLESS_STEPS: [(u32, Step); 11] = [
     (2_000, Step::Color),
     (3_000, Step::Faster),
     (4_000, Step::Bombs),
     (5_000, Step::Stones),
     (6_000, Step::Color),
+    (7_000, Step::Pots),
     (8_000, Step::Faster),
     (10_000, Step::Ice),
     (12_000, Step::Chameleons),
@@ -161,6 +162,7 @@ pub enum Step {
     Ice,
     Chameleons,
     Clocks,
+    Pots,
 }
 
 impl Step {
@@ -174,6 +176,7 @@ impl Step {
             Step::Ice => "Ice",
             Step::Chameleons => "Chameleons",
             Step::Clocks => "Clocks",
+            Step::Pots => "Paint pots",
         }
     }
 }

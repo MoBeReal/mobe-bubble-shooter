@@ -40,7 +40,7 @@ struct Theme {
 fn theme(day: u32) -> Theme {
     let plain = Theme { name: "", colors: 4, rows: 6, pieces: 0, piece: Cell::Color, goal: Goal::Clear, par: 14 };
     match (day + 3) % 7 {
-        0 => Theme { name: "Easy Monday", ..plain },
+        0 => Theme { name: "Messy Monday", pieces: 12, piece: Cell::Pot, par: 15, ..plain },
         1 => Theme { name: "Stony Tuesday", pieces: 9, piece: |_| Cell::Stone, par: 17, ..plain },
         2 => Theme { name: "Icy Wednesday", pieces: 25, piece: Cell::Ice, par: 17, ..plain },
         3 => Theme { name: "Explosive Thursday", colors: 5, rows: 7, pieces: 7, piece: |_| Cell::Bomb, ..plain },

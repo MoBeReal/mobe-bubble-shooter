@@ -915,6 +915,7 @@ impl Game {
                 9..=14 if steps.contains(&Step::Ice) => Cell::Ice(k),
                 15..=20 if steps.contains(&Step::Chameleons) => Cell::Chameleon(k, k),
                 21..=26 if steps.contains(&Step::Clocks) => Cell::Clock(k, CLOCK_SHOTS),
+                27..=32 if steps.contains(&Step::Pots) => Cell::Pot(k),
                 _ => Cell::Color(k),
             }
         });
@@ -1065,6 +1066,7 @@ impl Game {
                 Step::Ice => "Ice is coming!",
                 Step::Chameleons => "Chameleons are coming!",
                 Step::Clocks => "Clocks are ticking!",
+                Step::Pots => "Paint pots are coming!",
             };
             self.fx.callout(text, WHITE, 38.0);
         }
