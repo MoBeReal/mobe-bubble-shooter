@@ -55,7 +55,7 @@ Leaving the app for any reason pauses the game. If Android closes the app while 
 
 ## Modes
 
-- **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and new rows start to hold bombs after 4,000, stones after 5,000, ice after 10,000 and chameleons after 12,000. Clearing the board gives +1,000 and a fresh set of rows.
+- **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and new rows start to hold bombs after 4,000, stones after 5,000, ice after 10,000, chameleons after 12,000 and clocks after 20,000. Clearing the board gives +1,000 and a fresh set of rows.
 - **Rush**: two minutes, starting with your first shot, to score as much as you can. Pausing stops the clock.
 - **Relaxed**: like Endless without the pressure. No new rows arrive and you can't lose; if the board gets too low, the lower part falls away. **Undo** (or Z) takes back your last shot.
 - **Levels**: 80 hand-made levels in eight worlds (Basics, Stars, Ice and Fire, Pressure, Chameleons, Storm, Clockwork, Gallery). Each world introduces a new idea and ends with a harder board; the last one is a mix, and some of its boards are pictures. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one. After losing a level three times in a row, you can skip it.

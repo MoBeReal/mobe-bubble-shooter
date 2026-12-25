@@ -132,7 +132,7 @@ pub const CLOCK_SHOTS: u8 = 9;
 /// Losing a level this many times in a row offers to skip it.
 pub const LOSSES_TO_SKIP: u32 = 3;
 /// How Endless changes as the score climbs. Announced when it's reached.
-pub const ENDLESS_STEPS: [(u32, Step); 9] = [
+pub const ENDLESS_STEPS: [(u32, Step); 10] = [
     (2_000, Step::Color),
     (3_000, Step::Faster),
     (4_000, Step::Bombs),
@@ -142,6 +142,7 @@ pub const ENDLESS_STEPS: [(u32, Step); 9] = [
     (10_000, Step::Ice),
     (12_000, Step::Chameleons),
     (15_000, Step::Faster),
+    (20_000, Step::Clocks),
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -155,6 +156,7 @@ pub enum Step {
     Stones,
     Ice,
     Chameleons,
+    Clocks,
 }
 
 // ----- Colours ---------------------------------------------------------------
