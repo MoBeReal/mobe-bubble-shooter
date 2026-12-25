@@ -4,7 +4,7 @@
 
 use crate::config::*;
 use crate::dice::Dice;
-use crate::game::{Ammo, Game, Mode, Status};
+use crate::game::{Ammo, Game, Mode, Status, Tally};
 use crate::grid::{Cell, Grid};
 use crate::levels;
 use crate::save;
@@ -85,7 +85,7 @@ fn to_text(g: &Game, old_best: u32) -> String {
         Mode::Daily(day) => format!("daily {day}"),
     };
     let mut out = format!(
-        "mode={mode}\nold_best={old_best}\nscore={}\nmisses={}\nstreak={}\nshots={}\nstars_freed={}\ndrop_clock={}\ncurrent={}\nnext={}\nparity={}\ndice={}\n",
+        "mode={mode}\nold_best={old_best}\nscore={}\nmisses={}\nstreak={}\nshots={}\nstars_freed={}\ndrop_clock={}\ncurrent={}\nnext={}\nparity={}\ndice={}\ntally={}\n",
         g.score,
         g.misses,
         g.streak,
@@ -96,6 +96,7 @@ fn to_text(g: &Game, old_best: u32) -> String {
         ammo_text(g.next),
         g.grid.parity,
         g.dice.state(),
+        g.tally.to_text(),
     );
     if let Some(n) = g.shots_left {
         out += &format!("shots_left={n}\n");
@@ -125,6 +126,7 @@ fn from_text(text: &str) -> Option<Saved> {
     };
     let mut game = Game::new(mode);
     game.dice = Dice::new(field("dice")?.parse().ok()?);
+    game.tally = Tally::from_text(field("tally")?)?;
     game.score = number("score")?;
     game.misses = number("misses")?;
     game.streak = number("streak")?;
@@ -179,6 +181,7 @@ mod tests {
             assert_eq!(b.dice.roll(1_000_000), g.dice.roll(1_000_000));
             assert_eq!((b.mode, b.score, b.misses, b.streak, b.shots), (g.mode, g.score, g.misses, g.streak, g.shots));
             assert_eq!((b.current, b.next, b.shots_left, b.drop_clock), (g.current, g.next, g.shots_left, g.drop_clock));
+            assert_eq!(b.tally, g.tally);
             assert_eq!((b.goal, b.stars_total, b.stars_freed), (g.goal, g.stars_total, g.stars_freed));
             assert!(b.grid.cells == g.grid.cells && b.grid.parity == g.grid.parity);
         }

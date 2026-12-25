@@ -648,7 +648,7 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
     let won = g.status == Status::Won;
     let rated = won && g.level.is_some();
     let extra = if rated { 46.0 } else { 0.0 };
-    let shots_line = if rated { 20.0 } else { 0.0 };
+    let shots_line = 20.0;
     let panel = Rect::new(50.0, 190.0 + slide, VW - 100.0, 330.0 + extra + shots_line);
     ui::card(panel, 18.0, PANEL);
 
@@ -675,10 +675,12 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
         y += extra;
     }
     ui::text_shadowed(&format!("Score {}", g.score), VW / 2.0, y + 50.0, 28.0, 1.0, WHITE);
-    if let (true, Some(level)) = (rated, &g.level) {
-        let par = level.par;
+    {
+        let par = g.level.as_ref().map_or(0, |l| l.par);
         let s = if g.shots == 1 { "" } else { "s" };
-        let text = if g.rating < 3 { format!("{} shots  -  3 stars takes {par}", g.shots) } else { format!("{} shot{s}", g.shots) };
+        let text = if !rated {
+            format!("{} shot{s}  -  {} bubbles cleared", g.shots, g.tally.popped + g.tally.dropped)
+        } else if g.rating < 3 { format!("{} shots  -  3 stars takes {par}", g.shots) } else { format!("{} shot{s}", g.shots) };
         ui::text_centered(&text, VW / 2.0, y + 73.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.65));
         y += shots_line;
     }
@@ -721,15 +723,16 @@ pub enum Switch {
     Symbols,
 }
 
-/// The Music and Sound switches side by side, and Symbols below them (102 high).
-fn switches(save: &SaveData, y: f32, w: f32, input: &Input) -> Option<Switch> {
+/// The Music and Sound switches side by side, and Symbols below them (102 high),
+/// `symbols_w` wide.
+fn switches(save: &SaveData, y: f32, w: f32, symbols_w: f32, input: &Input) -> Option<Switch> {
     let on = |b: bool| if b { "On" } else { "Off" };
     let half = (w - 10.0) / 2.0;
     let x = (VW - w) / 2.0;
     let music = ui::button(Rect::new(x, y, half, 46.0), &format!("Music: {}", on(save.music)), 17.0, input, true);
     let sound = ui::button(Rect::new(x + half + 10.0, y, half, 46.0), &format!("Sound: {}", on(!save.muted)), 17.0, input, true);
-    let label = format!("Colour symbols: {}", on(save.symbols));
-    let symbols = ui::button(Rect::new(x, y + 56.0, w, 46.0), &label, 17.0, input, true);
+    let label = format!("{}: {}", if symbols_w < w { "Symbols" } else { "Colour symbols" }, on(save.symbols));
+    let symbols = ui::button(Rect::new(x, y + 56.0, symbols_w, 46.0), &label, 17.0, input, true);
     match (music, sound, symbols) {
         (true, _, _) => Some(Switch::Music),
         (_, true, _) => Some(Switch::Sound),
@@ -761,7 +764,7 @@ fn pause_panel(save: &SaveData, input: &Input) -> Option<PauseAction> {
     if ui::button(b3, "Quit to menu", 22.0, input, true) {
         return Some(PauseAction::Menu);
     }
-    switches(save, 484.0, 260.0, input).map(PauseAction::Switch)
+    switches(save, 484.0, 260.0, 260.0, input).map(PauseAction::Switch)
 }
 
 // ----- Menus ---------------------------------------------------------------------
@@ -779,6 +782,7 @@ pub enum MenuAction {
     Endless,
     Levels,
     Daily,
+    Records,
     Switch(Switch),
     Quit,
 }
@@ -856,14 +860,61 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
         note = format!("{}-day streak  -  {}", save.streak(today), if done { format!("next in {} h", daily::hours_left()) } else { "keep it going".into() });
     }
     ui::text_centered(&note, VW / 2.0, 501.0, 14.0, if done { with_alpha(ACCENT, 0.8) } else { sub });
-    if let Some(s) = switches(save, 514.0, w, input) {
+    let half = (w - 10.0) / 2.0;
+    if let Some(s) = switches(save, 514.0, w, half, input) {
         action = Some(MenuAction::Switch(s));
+    }
+    if ui::button(Rect::new(x + half + 10.0, 570.0, half, 46.0), "Records", 17.0, input, true) {
+        action = Some(MenuAction::Records);
     }
     // Phone apps don't have Quit: Back or Home leaves.
     if !touch_mode() && ui::button(Rect::new(x, 626.0, w, 46.0), "Quit", 20.0, input, true) {
         action = Some(MenuAction::Quit);
     }
     action
+}
+
+/// Best results and lifetime totals. Returns true when Back is pressed.
+pub fn records(save: &SaveData, input: &Input) -> bool {
+    draw_background(get_time() as f32);
+    placed(0.4, input, |input| records_page(save, input))
+}
+
+fn records_page(save: &SaveData, input: &Input) -> bool {
+    let count = levels::all().len();
+    let beaten = save.level_stars.iter().filter(|&&s| s > 0).count();
+    let stars: u32 = save.level_stars.iter().map(|&s| s as u32).sum();
+    let days = |n: u32| if n == 1 { "1 day".to_string() } else { format!("{n} days") };
+    let t = save.totals;
+    let best = [
+        ("Endless best", save.endless_best.to_string()),
+        ("Levels beaten", format!("{beaten} / {count}")),
+        ("Stars", format!("{stars} / {}", count * 3)),
+        ("Daily streak", days(save.streak(daily::today()))),
+        ("Longest daily streak", days(save.longest_streak)),
+        ("Biggest single shot", format!("{} bubbles", t.biggest)),
+        ("Most hits in a row", t.streak.to_string()),
+    ];
+    let totals = [
+        ("Games", t.games.to_string()),
+        ("Shots", t.shots.to_string()),
+        ("Bubbles popped", t.popped.to_string()),
+        ("Bubbles dropped", t.dropped.to_string()),
+    ];
+
+    ui::text_shadowed("Records", VW / 2.0, 78.0, 38.0, 1.0, WHITE);
+    let mut y = 108.0;
+    for rows in [&best[..], &totals[..]] {
+        let h = rows.len() as f32 * 36.0 + 20.0;
+        ui::card(Rect::new(60.0, y, VW - 120.0, h), 16.0, with_alpha(PANEL, 0.9));
+        for (i, (label, value)) in rows.iter().enumerate() {
+            let line = y + 34.0 + i as f32 * 36.0;
+            ui::text(label, 82.0, line, 17.0, Color::new(1.0, 1.0, 1.0, 0.65));
+            ui::text_right(value, VW - 82.0, line, 19.0, WHITE);
+        }
+        y += h + 16.0;
+    }
+    ui::button(Rect::new(VW / 2.0 - 90.0, 626.0, 180.0, 48.0), "Back", 22.0, input, true)
 }
 
 pub enum LevelAction {

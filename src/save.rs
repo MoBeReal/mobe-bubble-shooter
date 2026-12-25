@@ -3,6 +3,7 @@
 //!   Android: the app's private storage (MainActivity.java sets XDG_DATA_HOME)
 //!   Others:  ~/.local/share/bubble_shooter/save.txt
 
+use crate::game::Tally;
 use std::path::{Path, PathBuf};
 
 pub struct SaveData {
@@ -20,6 +21,9 @@ pub struct SaveData {
     pub daily_stars: u8,
     /// Days in a row up to and including `daily_day`.
     pub daily_streak: u32,
+    pub longest_streak: u32,
+    /// Everything ever played.
+    pub totals: Tally,
     pub muted: bool,
     pub music: bool,
     /// Draw a symbol on each colour.
@@ -64,6 +68,8 @@ impl SaveData {
             daily_best: 0,
             daily_stars: 0,
             daily_streak: 0,
+            longest_streak: 0,
+            totals: Tally::default(),
             muted: false,
             music: true,
             symbols: false,
@@ -80,14 +86,16 @@ impl SaveData {
                     "unlocked" => s.unlocked = value.trim().parse().unwrap_or(1),
                     "daily" => {
                         let n: Vec<u32> = value.split(',').filter_map(|v| v.trim().parse().ok()).collect();
-                        if let [day, shots, best, stars, streak] = n[..] {
+                        if let [day, shots, best, stars, streak, longest] = n[..] {
                             s.daily_day = day;
                             s.daily_shots = shots;
                             s.daily_best = best;
                             s.daily_stars = stars.min(3) as u8;
                             s.daily_streak = streak;
+                            s.longest_streak = longest;
                         }
                     }
+                    "totals" => s.totals = Tally::from_text(value).unwrap_or_default(),
                     "muted" => {
                         s.muted = value.trim() == "1";
                         // Saves from before there was music: if you wanted
@@ -126,6 +134,7 @@ impl SaveData {
             self.daily_stars = self.daily_stars.max(stars);
         } else if day > self.daily_day {
             self.daily_streak = if self.daily_day + 1 == day { self.daily_streak + 1 } else { 1 };
+            self.longest_streak = self.longest_streak.max(self.daily_streak);
             self.daily_day = day;
             self.daily_shots = shots;
             self.daily_best = score;
@@ -142,7 +151,7 @@ impl SaveData {
         let bests: Vec<String> = self.level_best.iter().map(|b| b.to_string()).collect();
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
         let text = format!(
-            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{}\nmuted={}\nmusic={}\nsymbols={}\n",
+            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{},{}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\n",
             self.endless_best,
             self.unlocked,
             bests.join(","),
@@ -152,6 +161,8 @@ impl SaveData {
             self.daily_best,
             self.daily_stars,
             self.daily_streak,
+            self.longest_streak,
+            self.totals.to_text(),
             self.muted as u8,
             self.music as u8,
             self.symbols as u8
@@ -176,6 +187,6 @@ mod tests {
         assert_eq!((s.daily_day, s.daily_shots), (101, 30));
         assert_eq!((s.streak(101), s.streak(102), s.streak(103)), (2, 2, 0));
         s.daily_won(105, 10, 10, 1);
-        assert_eq!(s.daily_streak, 1);
+        assert_eq!((s.daily_streak, s.longest_streak), (1, 2));
     }
 }

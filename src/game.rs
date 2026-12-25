@@ -56,6 +56,40 @@ pub struct Shot {
     pub trail: Vec<Vec2>,
 }
 
+/// Totals for one game, or for every game ever played.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Tally {
+    pub games: u32,
+    pub shots: u32,
+    pub popped: u32,
+    pub dropped: u32,
+    /// Most bubbles cleared by one shot.
+    pub biggest: u32,
+    /// Most shots in a row that cleared something.
+    pub streak: u32,
+}
+
+impl Tally {
+    pub fn add(&mut self, other: Tally) {
+        self.games = self.games.saturating_add(other.games);
+        self.shots = self.shots.saturating_add(other.shots);
+        self.popped = self.popped.saturating_add(other.popped);
+        self.dropped = self.dropped.saturating_add(other.dropped);
+        self.biggest = self.biggest.max(other.biggest);
+        self.streak = self.streak.max(other.streak);
+    }
+
+    pub fn to_text(self) -> String {
+        [self.games, self.shots, self.popped, self.dropped, self.biggest, self.streak].map(|n| n.to_string()).join(",")
+    }
+
+    pub fn from_text(s: &str) -> Option<Self> {
+        let n: Vec<u32> = s.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
+        let [games, shots, popped, dropped, biggest, streak] = n[..] else { return None };
+        Some(Tally { games, shots, popped, dropped, biggest, streak })
+    }
+}
+
 #[derive(Clone)]
 pub struct Game {
     pub mode: Mode,
@@ -83,6 +117,7 @@ pub struct Game {
     /// Endless mode: how many colours new rows may use.
     pub colors: u8,
     pub shots: u32,
+    pub tally: Tally,
     pub stars_total: usize,
     pub stars_freed: usize,
     pub status: Status,
@@ -171,6 +206,7 @@ impl Game {
             streak: 0,
             colors: MAX_COLORS as u8,
             shots: 0,
+            tally: Tally { games: 1, ..Default::default() },
             stars_total: 0,
             stars_freed: 0,
             status: Status::Playing,
@@ -270,6 +306,7 @@ impl Game {
         self.current = self.next;
         self.next = self.deal();
         self.shots += 1;
+        self.tally.shots += 1;
         if let Some(s) = &mut self.shots_left {
             *s = s.saturating_sub(1);
         }
@@ -727,6 +764,7 @@ impl Game {
         let points = (base as f32 * mult).round() as u32;
         self.score += points;
         self.streak += 1;
+        self.tally.add(Tally { popped: n, dropped: d, biggest: n + d, streak: self.streak, ..Default::default() });
         self.stars_freed += stars;
 
         let at = impact + vec2(0.0, -10.0);
@@ -947,6 +985,7 @@ mod tests {
         assert!((0..3).all(|c| g.grid.cells[0][c] == Cell::Empty));
         assert_eq!(g.grid.cells[1][0], Cell::Empty, "unsupported bubble should fall");
         assert_eq!(g.score, 3 * 10 + 20 + 5);
+        assert_eq!((g.tally.popped, g.tally.dropped, g.tally.biggest, g.tally.streak), (3, 1, 4, 1));
         assert_eq!(g.streak, 1);
         assert_eq!(g.status, Status::Playing);
     }

@@ -38,6 +38,7 @@ use ui::Input;
 enum Screen {
     Menu,
     LevelSelect { page: usize },
+    Records,
     Play {
         game: Box<Game>,
         recorded: bool,
@@ -131,6 +132,13 @@ fn flip(switch: Switch, audio: &mut Audio, save: &mut SaveData) {
         }
     }
     audio.play(Sfx::Click);
+}
+
+/// Adds a game given up halfway to the totals, unless nothing was shot.
+fn count_abandoned(save: &mut SaveData, g: &Game) {
+    if g.shots > 0 {
+        save.totals.add(g.tally);
+    }
 }
 
 /// Stores a game's results so far.
@@ -284,10 +292,20 @@ async fn main() {
                     audio.play(Sfx::Click);
                     next = Some(play_or_resume(Mode::Daily(daily::today()), &save));
                 }
+                Some(MenuAction::Records) => {
+                    audio.play(Sfx::Click);
+                    next = Some(Screen::Records);
+                }
                 Some(MenuAction::Switch(s)) => flip(s, &mut audio, &mut save),
                 Some(MenuAction::Quit) => return,
                 None => {}
             },
+            Screen::Records => {
+                if render::records(&save, &input) || esc {
+                    audio.play(Sfx::Click);
+                    next = Some(Screen::Menu);
+                }
+            }
             Screen::LevelSelect { page } => {
                 match render::level_select(&save, &waiting, *page, &input) {
                     Some(LevelAction::Play(i)) => {
@@ -343,6 +361,7 @@ async fn main() {
                 if game.status != Status::Playing && !*recorded {
                     *recorded = true;
                     resume::forget(Slot::of(game.mode));
+                    save.totals.add(game.tally);
                     record(&mut save, game);
                     let counts = game.mode == Mode::Endless || game.status == Status::Won;
                     *new_best = counts && game.score > *old_best;
@@ -355,17 +374,19 @@ async fn main() {
                         Some(render::PauseAction::Resume) => *paused = false,
                         Some(render::PauseAction::Restart) => {
                             audio.play(Sfx::Click);
+                            count_abandoned(&mut save, game);
                             record(&mut save, game);
                             resume::forget(Slot::of(game.mode));
                             next = Some(play(game.mode, &save));
                         }
                         Some(render::PauseAction::Switch(s)) => flip(s, &mut audio, &mut save),
                         Some(render::PauseAction::Menu) => {
-                            record(&mut save, game);
                             // Endless and the daily wait for you; leaving a level gives it up.
                             if matches!(game.mode, Mode::Level(_)) {
                                 resume::forget(Slot::Level);
+                                count_abandoned(&mut save, game);
                             }
+                            record(&mut save, game);
                             next = Some(back());
                         }
                         None => {}
