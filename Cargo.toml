@@ -2,7 +2,7 @@
 name = "mobe-bubble-shooter"
 version = "0.6.0"
 edition = "2021"
-description = "A bubble shooter for Windows and Android with 40 levels in four worlds and an endless mode."
+description = "A bubble shooter for Windows and Android with 50 levels in five worlds and an endless mode."
 repository = "https://github.com/MoBeReal/mobe-bubble-shooter"
 license = "MIT"
 

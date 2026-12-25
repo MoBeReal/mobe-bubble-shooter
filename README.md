@@ -1,6 +1,6 @@
 # MoBe Bubble Shooter
 
-A bubble shooter for Windows and Android with 40 levels in four worlds and an endless mode, written in Rust with [macroquad](https://macroquad.rs).
+A bubble shooter for Windows and Android with 50 levels in five worlds and an endless mode, written in Rust with [macroquad](https://macroquad.rs).
 
 ![A level in MoBe Bubble Shooter](docs/screenshot.png)
 
@@ -54,7 +54,7 @@ Leaving the app for any reason pauses the game. If Android closes the app while 
 ## Modes
 
 - **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and stones start appearing in new rows after 5,000. Clearing the board gives +1,000 and a fresh set of rows.
-- **Levels**: 40 hand-made levels in four worlds (Basics, Stars, Ice and Fire, Pressure). Each world introduces a new idea and ends with a harder board. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one.
+- **Levels**: 50 hand-made levels in five worlds (Basics, Stars, Ice and Fire, Pressure, Chameleons). Each world introduces a new idea and ends with a harder board. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one.
 
 An unfinished game is kept if you close the game: choose Endless, or the same level, to carry on. Quitting an Endless game to the menu keeps it too, while quitting a level gives it up.
 
@@ -79,6 +79,7 @@ Some levels add pressure:
 - **Star**: can't be matched; it's freed when it drops. Worth 100 points.
 - **Ice**: a coloured bubble that won't match until a pop right next to it thaws it.
 - **Board bomb**: goes off when anything next to it is destroyed, clearing its neighbours. Bombs set each other off in chains.
+- **Chameleon**: a coloured bubble that changes colour after every shot. The dots on it show which colour comes next.
 - **Stone**: can't be matched; it falls when cut loose or when a bomb hits it.
 
 ## Special bubbles
@@ -137,6 +138,7 @@ The tune is original to this game and generated when it starts, so there's no au
 
 All levels live in `assets/levels.txt`, a plain text file that's built into the game. The comment at the top of that file explains the format. Each level has a short header (name, goal, misses, shots, timer, par, and an optional tip shown until the first shot) followed by its board. Board letters:
 - `R G B Y P O`: colours; lowercase is the same colour frozen in ice.
+- `1 2 3 4 5 6`: chameleons that start as those colours.
 - `*`: star. `@`: bomb. `#`: stone. `.`: empty.
 
 `cargo test` checks every level: row lengths, every bubble attached to the top, the goal matching the board, and some way to lose.

@@ -91,6 +91,17 @@ pub fn draw_cell(pos: Vec2, cell: Cell, r: f32, alpha: f32) {
             draw_bubble(pos, palette(k), r, alpha);
             draw_symbol(pos, k, r, alpha);
         }
+        Cell::Chameleon(k, next) => {
+            draw_bubble(pos, palette(k), r, alpha);
+            draw_symbol(pos, k, r * 0.72, alpha);
+            // Dots of the colour it turns next, going round.
+            for i in 0..3 {
+                let a = t * 1.6 + i as f32 * std::f32::consts::TAU / 3.0;
+                let p = pos + vec2(a.cos(), a.sin()) * r * 0.64;
+                draw_circle(p.x, p.y, r * 0.25, Color::new(1.0, 1.0, 1.0, 0.9 * alpha));
+                draw_circle(p.x, p.y, r * 0.18, with_alpha(palette(next), alpha));
+            }
+        }
         Cell::Stone => draw_stone(pos, r, alpha),
         Cell::Ice(k) => {
             draw_ice(pos, palette(k), r, alpha);

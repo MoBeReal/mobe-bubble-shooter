@@ -15,6 +15,8 @@ pub enum Cell {
     Ice(u8),
     /// Goal bubble: can't be matched; freed by dropping it (or blasting it).
     Star,
+    /// A coloured bubble that takes on its second colour after every shot.
+    Chameleon(u8, u8),
     /// Explodes, clearing its neighbours, when anything next to it is destroyed.
     Bomb,
 }
@@ -30,6 +32,8 @@ impl Cell {
             '#' => Cell::Stone,
             '*' => Cell::Star,
             '@' => Cell::Bomb,
+            // Grid::turn_chameleons works out the colour they change to.
+            c @ '1'..='6' => Cell::Chameleon(c as u8 - b'1', c as u8 - b'1'),
             c if c.is_ascii_lowercase() => Cell::Ice(colour(c.to_ascii_uppercase())?),
             c => Cell::Color(colour(c)?),
         })
@@ -44,6 +48,15 @@ impl Cell {
             Cell::Bomb => '@',
             Cell::Ice(k) => colour(k).to_ascii_lowercase(),
             Cell::Color(k) => colour(k),
+            Cell::Chameleon(k, _) => (b'1' + k) as char,
+        }
+    }
+
+    /// The colour this bubble matches with right now, if any.
+    pub fn matches_as(self) -> Option<u8> {
+        match self {
+            Cell::Color(k) | Cell::Chameleon(k, _) => Some(k),
+            _ => None,
         }
     }
 
@@ -70,6 +83,7 @@ impl Grid {
     /// Builds a grid from text rows. Row 0 has 12 cells, row 1 has 11 (offset
     /// half a bubble right), and so on alternately. Spaces are ignored.
     ///   R G B Y P O = colours, r g b y p o = the same colours frozen in ice,
+    ///   1 2 3 4 5 6 = chameleons starting as those colours,
     ///   * = star, @ = bomb, # = stone, . = empty
     pub fn from_layout(rows: &[&str]) -> Result<Self, String> {
         let mut g = Grid::empty();
@@ -89,6 +103,7 @@ impl Grid {
                 g.cells[r][c] = Cell::from_char(ch).ok_or_else(|| format!("unknown cell '{ch}' in row {r}"))?;
             }
         }
+        g.turn_chameleons(false);
         Ok(g)
     }
 
@@ -165,9 +180,9 @@ impl Grid {
 
     /// Connected same-colour group containing (row, col).
     pub fn group(&self, row: usize, col: usize) -> Vec<(usize, usize)> {
-        match self.cells[row][col] {
-            Cell::Color(k) => self.flood(&[(row, col)], |x| x == Cell::Color(k)),
-            _ => Vec::new(),
+        match self.cells[row][col].matches_as() {
+            Some(k) => self.flood(&[(row, col)], |x| x.matches_as() == Some(k)),
+            None => Vec::new(),
         }
     }
 
@@ -186,7 +201,7 @@ impl Grid {
     pub fn colors_present(&self) -> Vec<u8> {
         let mut present = [false; MAX_COLORS];
         for (r, c) in self.all_cells() {
-            if let Cell::Color(k) | Cell::Ice(k) = self.cells[r][c] {
+            if let Cell::Color(k) | Cell::Ice(k) | Cell::Chameleon(k, _) = self.cells[r][c] {
                 present[k as usize] = true;
             }
         }
@@ -196,7 +211,7 @@ impl Grid {
     /// Any coloured bubble left, frozen or not.
     pub fn has_colors(&self) -> bool {
         self.all_cells()
-            .any(|(r, c)| matches!(self.cells[r][c], Cell::Color(_) | Cell::Ice(_)))
+            .any(|(r, c)| matches!(self.cells[r][c], Cell::Color(_) | Cell::Ice(_) | Cell::Chameleon(..)))
     }
 
     pub fn count(&self, pred: impl Fn(Cell) -> bool) -> usize {
@@ -248,6 +263,30 @@ impl Grid {
             }
         }
         best.map(|(r, c, _)| (r, c))
+    }
+
+    // ----- Chameleons ---------------------------------------------------------
+
+    /// Turns every chameleon to its next colour (if `change`), then works out
+    /// the one after. They go round the colours of the ordinary bubbles on the
+    /// board, and stop changing when there is no other colour left.
+    pub fn turn_chameleons(&mut self, change: bool) {
+        let mut around = [false; MAX_COLORS];
+        for (r, c) in self.all_cells() {
+            if let Cell::Color(k) | Cell::Ice(k) = self.cells[r][c] {
+                around[k as usize] = true;
+            }
+        }
+        let after = |k: u8| {
+            let n = MAX_COLORS as u8;
+            (1..n).map(|i| (k + i) % n).find(|&k| around[k as usize]).unwrap_or(k)
+        };
+        for cell in self.cells.iter_mut().flatten() {
+            if let Cell::Chameleon(now, _) = *cell {
+                let now = if change { after(now) } else { now };
+                *cell = Cell::Chameleon(now, after(now));
+            }
+        }
     }
 
     // ----- Mutation ----------------------------------------------------------

@@ -83,6 +83,10 @@ impl SaveData {
                 }
             }
         }
+        // Having beaten what used to be the last level opens a newer one.
+        if s.unlocked < levels && s.unlocked > 0 && s.level_stars[s.unlocked - 1] > 0 {
+            s.unlocked += 1;
+        }
         s.unlocked = s.unlocked.clamp(1, levels.max(1));
         s
     }

@@ -54,7 +54,7 @@ fn value(before: &Game, after: &Game, cell: (usize, usize)) -> f32 {
     }
     let mut v = after.score.saturating_sub(before.score) as f32;
     v += (after.stars_freed - before.stars_freed) as f32 * 400.0;
-    let coloured = |g: &Game| g.grid.count(|c| matches!(c, Cell::Color(_) | Cell::Ice(_))) as f32;
+    let coloured = |g: &Game| g.grid.count(|c| matches!(c, Cell::Color(_) | Cell::Ice(_) | Cell::Chameleon(..))) as f32;
     v += (coloured(before) - coloured(after)) * 4.0;
     // Building towards a match: reward joining same-coloured bubbles.
     if let Cell::Color(_) = after.grid.cells[cell.0][cell.1] {

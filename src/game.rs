@@ -586,7 +586,7 @@ impl Game {
         let mut best: Option<(u8, usize)> = None;
         let mut tried = Vec::new();
         for (nr, nc) in self.grid.neighbors(r, c) {
-            if let Cell::Color(k) = self.grid.cells[nr][nc] {
+            if let Some(k) = self.grid.cells[nr][nc].matches_as() {
                 if tried.contains(&k) {
                     continue;
                 }
@@ -608,7 +608,7 @@ impl Game {
         self.grid
             .neighbors(r, c)
             .into_iter()
-            .filter(|&(nr, nc)| matches!(self.grid.cells[nr][nc], Cell::Color(_)))
+            .filter(|&(nr, nc)| self.grid.cells[nr][nc].matches_as().is_some())
             .min_by(|a, b| distance(a).total_cmp(&distance(b)))
             .map_or(Vec::new(), |(nr, nc)| self.grid.group(nr, nc))
     }
@@ -815,6 +815,12 @@ impl Game {
             return;
         }
         self.update_difficulty();
+        self.grid.turn_chameleons(true);
+        for (r, c) in self.grid.all_cells() {
+            if let Cell::Chameleon(k, _) = self.grid.cells[r][c] {
+                self.fx.sparks(self.grid.cell_pos(r, c), palette(k), 2);
+            }
+        }
 
         // Replace queued colours that have vanished from the board.
         let present = self.grid.colors_present();
@@ -998,6 +1004,28 @@ mod tests {
         g.grid.cells[1][2] = Cell::Color(0);
         g.land(g.grid.cell_pos(1, 3), Ammo::Color(0), &Audio::silent());
         assert_eq!(g.grid.cells[0][1], Cell::Color(0));
+    }
+
+    #[test]
+    fn chameleons_change_after_every_shot_and_match_as_what_they_show() {
+        let mut g = empty_game();
+        g.grid.cells[0][0] = Cell::Chameleon(0, 0);
+        g.grid.cells[0][1] = Cell::Color(2);
+        g.grid.cells[0][11] = Cell::Color(0);
+        g.grid.turn_chameleons(false);
+        assert_eq!(g.grid.cells[0][0], Cell::Chameleon(0, 2));
+        // A miss elsewhere: red turns blue.
+        g.land(g.grid.cell_pos(0, 6), Ammo::Color(0), &Audio::silent());
+        assert_eq!(g.grid.cells[0][0], Cell::Chameleon(2, 0));
+        // Now it pops with the blue ones.
+        g.land(g.grid.cell_pos(0, 2), Ammo::Color(2), &Audio::silent());
+        assert!((0..3).all(|c| g.grid.cells[0][c] == Cell::Empty));
+        // With one colour left it stays as it is, and still counts as one to clear.
+        g.grid = Grid::empty();
+        g.grid.cells[0][0] = Cell::Chameleon(3, 3);
+        g.grid.turn_chameleons(true);
+        assert_eq!(g.grid.cells[0][0], Cell::Chameleon(3, 3));
+        assert!(g.grid.has_colors());
     }
 
     #[test]

@@ -142,6 +142,7 @@ fn from_text(text: &str) -> Option<Saved> {
         }
         grid.cells[r][..cells.len()].copy_from_slice(&cells);
     }
+    grid.turn_chameleons(false);
     game.grid = grid;
     game.update_difficulty();
     let playable = game.status == Status::Playing && game.grid.has_colors() && game.grid.floating().is_empty();
@@ -155,7 +156,7 @@ mod tests {
 
     #[test]
     fn a_game_survives_being_written_and_read() {
-        for mode in [Mode::Endless, Mode::Level(4), Mode::Level(36)] {
+        for mode in [Mode::Endless, Mode::Level(4), Mode::Level(36), Mode::Level(42)] {
             let mut g = Game::new(mode);
             for i in 0..5 {
                 g.shoot_instant(1.0 + i as f32 * 0.25, &Audio::silent());
