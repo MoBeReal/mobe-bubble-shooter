@@ -29,6 +29,7 @@ mod ui;
 
 use audio::{Audio, Sfx};
 use config::*;
+use music::Tune;
 use game::{Game, Mode, Status};
 use macroquad::prelude::*;
 use render::{EndAction, LevelAction, MenuAction, RecordsAction, Setting, SettingsAction};
@@ -58,6 +59,20 @@ enum Screen {
 fn world_page(level: Option<usize>, unlocked: usize) -> usize {
     let i = level.unwrap_or(unlocked.saturating_sub(1));
     levels::all()[i.min(levels::all().len() - 1)].world
+}
+
+/// The calmer tune plays in Relaxed and from world 4 on.
+fn tune_for(screen: &Screen) -> Tune {
+    let world = match screen {
+        Screen::LevelSelect { page } => *page,
+        Screen::Play { game, .. } => match (game.mode, &game.level) {
+            (Mode::Relaxed, _) => return Tune::Night,
+            (Mode::Level(_), Some(level)) => level.world,
+            _ => 0,
+        },
+        _ => 0,
+    };
+    if world >= 3 { Tune::Night } else { Tune::Day }
 }
 
 fn level_select_for(save: &SaveData, level: Option<usize>) -> Screen {
@@ -552,7 +567,7 @@ async fn main() {
             render::fade_in(fade);
             fade -= dt / SCREEN_FADE;
         }
-        audio.update(dt, quiet).await;
+        audio.update(dt, quiet, tune_for(&screen)).await;
         gfx.end(&post);
         next_frame().await;
     }

@@ -1,23 +1,76 @@
-//! The background music: an original, relaxed tune written for this game and
-//! synthesized when it starts, on its own thread. Plucked arpeggios, a soft
-//! pad and bass, a bell melody and a light shaker, about 90 seconds long.
+//! The background music: two original tunes written for this game and
+//! synthesized when it starts, on their own threads. Plucked arpeggios, a soft
+//! pad and bass, a bell melody and, by day, a light shaker, about 80 to 90
+//! seconds each.
 //!
-//! To change the tune, edit `CHORDS`, `TUNE` and `BPM`. To use a recording
-//! instead, return its bytes from `wav`: an .ogg or .wav file both work.
+//! To change a tune, edit `DAY` or `NIGHT`. To use a recording instead, return
+//! its bytes from `wav`: an .ogg or .wav file both work.
 
 use std::f32::consts::TAU;
 
 const SR: usize = 44100;
-const BPM: f32 = 92.0;
-const BEAT: f32 = 60.0 / BPM;
-const BARS: usize = 32;
 /// The sound library puts a sliver of audio in the wrong place when it loops,
 /// so the piece starts and ends in silence, where that can't be heard.
 const SILENCE: f32 = 0.25;
 /// Time for the last notes to fade away.
 const RING_OUT: f32 = 4.5;
 
-// ----- The tune ----------------------------------------------------------------
+// ----- The tunes ---------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tune {
+    /// Bright: the menu, the first worlds, the daily challenge and Endless.
+    Day,
+    /// Slower and quieter: Relaxed and the later worlds.
+    Night,
+}
+
+impl Tune {
+    pub const ALL: [Tune; 2] = [Tune::Day, Tune::Night];
+
+    fn piece(self) -> &'static Piece {
+        match self {
+            Tune::Day => &DAY,
+            Tune::Night => &NIGHT,
+        }
+    }
+}
+
+struct Piece {
+    bpm: f32,
+    /// One chord and one bar of melody for each bar. Sections are 8 bars.
+    chords: &'static [Chord],
+    melody: &'static [Bar],
+    /// Which notes of the chord the arpeggio plays, on each half beat.
+    arpeggio: [usize; 8],
+    /// The same for the third section.
+    arpeggio_turned: [usize; 8],
+    shaker: bool,
+}
+
+impl Piece {
+    fn beat(&self) -> f32 {
+        60.0 / self.bpm
+    }
+}
+
+const DAY: Piece = Piece {
+    bpm: 92.0,
+    chords: &DAY_CHORDS,
+    melody: &DAY_MELODY,
+    arpeggio: [0, 1, 2, 3, 2, 3, 1, 2],
+    arpeggio_turned: [3, 1, 2, 0, 3, 1, 2, 1],
+    shaker: true,
+};
+
+const NIGHT: Piece = Piece {
+    bpm: 76.0,
+    chords: &NIGHT_CHORDS,
+    melody: &NIGHT_MELODY,
+    arpeggio: [0, 2, 1, 3, 1, 2, 0, 2],
+    arpeggio_turned: [0, 2, 3, 2, 1, 2, 3, 1],
+    shaker: false,
+};
 
 /// Bass note and the four notes above it, as MIDI numbers (60 = middle C).
 type Chord = (u8, [u8; 4]);
@@ -28,7 +81,7 @@ const G: Chord = (43, [59, 62, 64, 67]);
 const EM: Chord = (40, [59, 62, 64, 67]);
 const DM: Chord = (38, [57, 60, 62, 65]);
 
-const CHORDS: [Chord; BARS] = [
+const DAY_CHORDS: [Chord; 32] = [
     C, AM, F, G, EM, AM, DM, G, // A
     C, AM, F, G, EM, AM, DM, C, // A, coming home
     F, G, EM, AM, F, G, C, G, // B
@@ -49,7 +102,7 @@ const A8: Bar = &[(0.0, 2.0, 79), (2.0, 1.0, 74), (3.0, 1.0, 71)];
 const HOME7: Bar = &[(0.0, 1.0, 77), (1.0, 1.0, 76), (2.0, 1.0, 74), (3.0, 1.0, 71)];
 const HOME8: Bar = &[(0.0, 4.0, 72)];
 
-const TUNE: [Bar; BARS] = [
+const DAY_MELODY: [Bar; 32] = [
     A1, A2, A3, A4, A5, A6, A7, A8,
     A1, A2, A3, A4, A5, A6, HOME7, HOME8,
     &[(0.0, 1.5, 84), (1.5, 0.5, 81), (2.0, 2.0, 77)],
@@ -61,6 +114,37 @@ const TUNE: [Bar; BARS] = [
     &[(0.0, 1.0, 76), (1.0, 1.0, 79), (2.0, 2.0, 84)],
     &[(0.0, 1.0, 86), (1.0, 1.0, 83), (2.0, 1.0, 79), (3.0, 1.0, 74)],
     A1, A2, A3, A4, A5, A6, HOME7, HOME8,
+];
+
+const NIGHT_CHORDS: [Chord; 24] = [
+    AM, F, C, G, AM, F, DM, EM, // A
+    F, G, AM, AM, F, G, C, EM, // B
+    AM, F, C, G, DM, EM, AM, AM, // A, coming home
+];
+
+const N1: Bar = &[(0.0, 1.5, 69), (1.5, 0.5, 72), (2.0, 2.0, 76)];
+const N2: Bar = &[(0.0, 3.0, 77), (3.0, 1.0, 76)];
+const N3: Bar = &[(0.0, 1.5, 79), (1.5, 0.5, 76), (2.0, 2.0, 72)];
+const N4: Bar = &[(0.0, 3.0, 74), (3.0, 1.0, 71)];
+const N7: Bar = &[(0.0, 1.5, 77), (1.5, 0.5, 76), (2.0, 2.0, 74)];
+
+const NIGHT_MELODY: [Bar; 24] = [
+    N1, N2, N3, N4, N1,
+    &[(0.0, 2.0, 81), (2.0, 1.0, 79), (3.0, 1.0, 77)],
+    N7,
+    &[(0.0, 3.0, 71), (3.0, 1.0, 76)],
+    &[(0.0, 1.0, 81), (1.0, 1.0, 84), (2.0, 2.0, 81)],
+    &[(0.0, 1.0, 79), (1.0, 1.0, 83), (2.0, 2.0, 79)],
+    &[(0.0, 2.0, 84), (2.0, 2.0, 76)],
+    &[(0.0, 3.0, 81), (3.0, 1.0, 79)],
+    &[(0.0, 1.0, 77), (1.0, 1.0, 81), (2.0, 2.0, 84)],
+    &[(0.0, 1.5, 83), (1.5, 0.5, 81), (2.0, 2.0, 79)],
+    &[(0.0, 2.0, 76), (2.0, 2.0, 79)],
+    &[(0.0, 3.0, 76), (3.0, 1.0, 71)],
+    N1, N2, N3, N4, N7,
+    &[(0.0, 2.0, 76), (2.0, 1.0, 74), (3.0, 1.0, 71)],
+    &[(0.0, 2.0, 72), (2.0, 1.0, 71), (3.0, 1.0, 72)],
+    &[(0.0, 4.0, 69)],
 ];
 
 // ----- Instruments -------------------------------------------------------------
@@ -159,8 +243,8 @@ fn shaker(out: &mut Stereo, at: f32, vol: f32, pan: f32, seed: &mut u32) {
 }
 
 /// Echoes that bounce between the speakers, then a small, soft room.
-fn space(wet: &Stereo, out: &mut Stereo) {
-    let delay = (BEAT * 0.75 * SR as f32) as usize;
+fn space(wet: &Stereo, beat: f32, out: &mut Stereo) {
+    let delay = (beat * 0.75 * SR as f32) as usize;
     let mut echo = vec![[0.0f32; 2]; wet.len()];
     for i in delay..wet.len() {
         let (s, e) = (wet[i - delay], echo[i - delay]);
@@ -186,41 +270,42 @@ fn space(wet: &Stereo, out: &mut Stereo) {
 
 // ----- Putting it together -----------------------------------------------------
 
-fn render() -> Stereo {
+fn render(piece: &Piece) -> Stereo {
     let sine = Sine::new();
-    let length = SILENCE + BARS as f32 * 4.0 * BEAT + RING_OUT + SILENCE;
+    let bar_secs = 4.0 * piece.beat();
+    let bars = piece.chords.len();
+    let length = SILENCE + bars as f32 * bar_secs + RING_OUT + SILENCE;
     let mut dry = vec![[0.0; 2]; (length * SR as f32) as usize];
     let mut wet = dry.clone();
     let mut seed = 0x1234_5678;
 
-    for bar in 0..BARS {
-        let start = SILENCE + bar as f32 * 4.0 * BEAT;
-        let beat = |b: f32| start + b * BEAT;
-        let (root, notes) = CHORDS[bar];
+    for bar in 0..bars {
+        let start = SILENCE + bar as f32 * bar_secs;
+        let beat = |b: f32| start + b * piece.beat();
+        let (root, notes) = piece.chords[bar];
         let section = bar / 8;
-        let last = bar + 1 == BARS;
+        let last = bar + 1 == bars;
 
         for n in notes {
-            pad(&mut dry, &sine, start, 4.0 * BEAT, n, if section == 0 { 0.03 } else { 0.042 });
+            pad(&mut dry, &sine, start, bar_secs, n, if section == 0 { 0.03 } else { 0.042 });
         }
         bass(&mut dry, &sine, start, root, 0.3);
         if !last {
             bass(&mut dry, &sine, beat(2.5), root + if bar % 2 == 0 { 7 } else { 12 }, 0.18);
         }
 
-        // The arpeggio climbs and falls; the middle section turns it around.
-        let order: [usize; 8] = if section == 2 { [3, 1, 2, 0, 3, 1, 2, 1] } else { [0, 1, 2, 3, 2, 3, 1, 2] };
+        let order = if section == 2 { piece.arpeggio_turned } else { piece.arpeggio };
         for (i, &k) in order.iter().enumerate().take(if last { 1 } else { 8 }) {
             let accent = if i % 4 == 0 { 0.15 } else { 0.11 };
             let pan = if i % 2 == 0 { -0.45 } else { 0.45 };
             pluck(&mut wet, &sine, beat(i as f32 * 0.5), notes[k] + 12, accent, pan);
         }
 
-        for &(at, len, note) in TUNE[bar] {
-            bell(&mut wet, &sine, beat(at), len * BEAT, note, 0.28);
+        for &(at, len, note) in piece.melody[bar] {
+            bell(&mut wet, &sine, beat(at), len * piece.beat(), note, 0.28);
         }
 
-        if section > 0 && !last {
+        if piece.shaker && section > 0 && !last {
             for i in 0..8 {
                 let vol = if i % 2 == 1 { 0.05 } else { 0.022 };
                 shaker(&mut dry, beat(i as f32 * 0.5), vol, 0.3, &mut seed);
@@ -233,7 +318,7 @@ fn render() -> Stereo {
         o[0] += w[0];
         o[1] += w[1];
     }
-    space(&wet, &mut out);
+    space(&wet, piece.beat(), &mut out);
 
     // Even out the level, and fade the very end into true silence.
     let peak = out.iter().flatten().fold(0.0f32, |m, s| m.max(s.abs())).max(1.0e-6);
@@ -249,8 +334,8 @@ fn render() -> Stereo {
 }
 
 /// The whole piece as a 16-bit stereo WAV file.
-pub fn wav() -> Vec<u8> {
-    let samples: Vec<f32> = render().into_iter().flatten().collect();
+pub fn wav(tune: Tune) -> Vec<u8> {
+    let samples: Vec<f32> = render(tune.piece()).into_iter().flatten().collect();
     crate::audio::wav_file(&samples)
 }
 
@@ -260,37 +345,49 @@ mod tests {
 
     #[test]
     fn every_bar_of_the_tune_fits_and_stays_in_key() {
-        for (bar, notes) in TUNE.iter().enumerate() {
-            let mut at = 0.0;
-            for &(start, len, note) in *notes {
-                assert!(start >= at, "bar {bar}: notes overlap");
-                at = start + len;
-                assert!([0, 2, 4, 5, 7, 9, 11].contains(&(note % 12)), "bar {bar}: {note} isn't in C major");
+        for tune in Tune::ALL {
+            let piece = tune.piece();
+            assert_eq!(piece.chords.len(), piece.melody.len());
+            for (bar, notes) in piece.melody.iter().enumerate() {
+                let mut at = 0.0;
+                for &(start, len, note) in *notes {
+                    assert!(start >= at, "{tune:?} bar {bar}: notes overlap");
+                    at = start + len;
+                    // A minor has the same notes as C major.
+                    assert!([0, 2, 4, 5, 7, 9, 11].contains(&(note % 12)), "{tune:?} bar {bar}: {note} is out of key");
+                }
+                assert!(at <= 4.0, "{tune:?} bar {bar} is too long");
             }
-            assert!(at <= 4.0, "bar {bar} is too long");
         }
     }
 
     #[test]
     fn loops_through_silence_and_never_clips() {
-        let m = render();
-        let quiet = (SILENCE * SR as f32) as usize - 1;
-        assert!(m[..quiet].iter().chain(&m[m.len() - quiet..]).flatten().all(|s| *s == 0.0));
-        assert!(m.iter().flatten().all(|s| s.is_finite() && s.abs() <= 0.901));
-        // Music all the way through: no silent bar.
-        for bar in 0..BARS {
-            let from = ((SILENCE + bar as f32 * 4.0 * BEAT) * SR as f32) as usize;
-            let part = &m[from..from + (4.0 * BEAT * SR as f32) as usize];
-            let rms = (part.iter().flatten().map(|s| s * s).sum::<f32>() / (part.len() * 2) as f32).sqrt();
-            assert!(rms > 0.03, "bar {bar} is too quiet: {rms}");
+        for tune in Tune::ALL {
+            let piece = tune.piece();
+            let m = render(piece);
+            let quiet = (SILENCE * SR as f32) as usize - 1;
+            assert!(m[..quiet].iter().chain(&m[m.len() - quiet..]).flatten().all(|s| *s == 0.0));
+            assert!(m.iter().flatten().all(|s| s.is_finite() && s.abs() <= 0.901));
+            // Music all the way through: no silent bar.
+            let bar_secs = 4.0 * piece.beat();
+            for bar in 0..piece.chords.len() {
+                let from = ((SILENCE + bar as f32 * bar_secs) * SR as f32) as usize;
+                let part = &m[from..from + (bar_secs * SR as f32) as usize];
+                let rms = (part.iter().flatten().map(|s| s * s).sum::<f32>() / (part.len() * 2) as f32).sqrt();
+                assert!(rms > 0.03, "{tune:?} bar {bar} is too quiet: {rms}");
+            }
         }
     }
 
-    /// Writes the piece to a file to listen to:
+    /// Writes the tunes to files to listen to:
     /// cargo test --release export_music -- --ignored
     #[test]
     #[ignore]
     fn export_music() {
-        std::fs::write("target/music.wav", wav()).unwrap();
+        for tune in Tune::ALL {
+            let name = format!("target/music-{tune:?}.wav").to_lowercase();
+            std::fs::write(name, wav(tune)).unwrap();
+        }
     }
 }

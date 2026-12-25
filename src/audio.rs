@@ -3,9 +3,10 @@
 //! `synth_all` with `include_bytes!("../assets/pop.wav").to_vec()`.
 
 use crate::config::{MUSIC_PAUSED, MUSIC_VOLUME};
+use crate::music::{self, Tune};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use std::f32::consts::TAU;
-use std::sync::mpsc::{channel, Receiver};
+use std::thread::JoinHandle;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sfx {
@@ -67,9 +68,16 @@ pub struct Audio {
 /// The background music, which arrives a moment after the game opens.
 enum Music {
     None,
-    /// Being composed on its own thread, so the menu appears straight away.
-    Coming(Receiver<Vec<u8>>),
-    Ready { sound: Sound, playing: bool, volume: f32 },
+    /// Being composed on their own threads, so the menu appears straight away.
+    Coming(Vec<JoinHandle<Vec<u8>>>),
+    /// In the order of `Tune::ALL`.
+    Ready(Vec<Track>),
+}
+
+struct Track {
+    sound: Sound,
+    playing: bool,
+    volume: f32,
 }
 
 impl Audio {
@@ -78,42 +86,49 @@ impl Audio {
         for wav in synth_all() {
             sounds.push(load_sound_from_bytes(&wav).await.ok());
         }
-        let (send, receive) = channel();
-        std::thread::spawn(move || {
-            let _ = send.send(crate::music::wav());
-        });
-        Audio { sounds, muted, music_on, sound_volume: 1.0, music_volume: 1.0, music: Music::Coming(receive) }
+        let coming = Tune::ALL.map(|tune| std::thread::spawn(move || music::wav(tune)));
+        Audio { sounds, muted, music_on, sound_volume: 1.0, music_volume: 1.0, music: Music::Coming(coming.into()) }
     }
 
-    /// Call every frame: starts, fades and stops the music. `paused` turns it
-    /// down while the pause screen is up.
-    pub async fn update(&mut self, dt: f32, paused: bool) {
-        if let Music::Coming(receive) = &self.music {
-            let Ok(wav) = receive.try_recv() else { return };
-            self.music = match load_sound_from_bytes(&wav).await {
-                Ok(sound) => Music::Ready { sound, playing: false, volume: 0.0 },
-                Err(_) => Music::None,
+    /// Call every frame: starts, fades and stops the music, and changes over
+    /// to `tune`. `paused` turns it down while the pause screen is up.
+    pub async fn update(&mut self, dt: f32, paused: bool, tune: Tune) {
+        if let Music::Coming(threads) = &mut self.music {
+            // Loading a tune can make the one that's playing stutter, so wait for both.
+            if !threads.iter().all(|t| t.is_finished()) {
+                return;
+            }
+            let mut tracks = Vec::new();
+            for thread in std::mem::take(threads) {
+                let Ok(wav) = thread.join() else { continue };
+                if let Ok(sound) = load_sound_from_bytes(&wav).await {
+                    tracks.push(Track { sound, playing: false, volume: 0.0 });
+                }
+            }
+            self.music = if tracks.len() == Tune::ALL.len() { Music::Ready(tracks) } else { Music::None };
+        }
+        let Music::Ready(tracks) = &mut self.music else { return };
+        for (track, its_tune) in tracks.iter_mut().zip(Tune::ALL) {
+            let wanted = self.music_on && its_tune == tune;
+            let target = match (wanted, paused) {
+                (false, _) => 0.0,
+                (true, true) => MUSIC_VOLUME * self.music_volume * MUSIC_PAUSED,
+                (true, false) => MUSIC_VOLUME * self.music_volume,
             };
-        }
-        let Music::Ready { sound, playing, volume } = &mut self.music else { return };
-        let target = match (self.music_on, paused) {
-            (false, _) => 0.0,
-            (true, true) => MUSIC_VOLUME * self.music_volume * MUSIC_PAUSED,
-            (true, false) => MUSIC_VOLUME * self.music_volume,
-        };
-        if self.music_on && !*playing {
-            *playing = true;
-            play_sound(sound, PlaySoundParams { looped: true, volume: *volume });
-        }
-        if *playing && *volume != target {
-            // Fade over about half a second.
-            let step = MUSIC_VOLUME * 2.0 * dt;
-            *volume += (target - *volume).clamp(-step, step);
-            set_sound_volume(sound, *volume);
-        }
-        if !self.music_on && *playing && *volume == 0.0 {
-            *playing = false;
-            stop_sound(sound);
+            if wanted && !track.playing {
+                track.playing = true;
+                play_sound(&track.sound, PlaySoundParams { looped: true, volume: track.volume });
+            }
+            if track.playing && track.volume != target {
+                // Fade over about half a second.
+                let step = MUSIC_VOLUME * 2.0 * dt;
+                track.volume += (target - track.volume).clamp(-step, step);
+                set_sound_volume(&track.sound, track.volume);
+            }
+            if !wanted && track.playing && track.volume == 0.0 {
+                track.playing = false;
+                stop_sound(&track.sound);
+            }
         }
     }
 

@@ -142,7 +142,7 @@ To try the phone layout on a computer, run a debug build with `MOBE_PHONE=1` set
 
 ### Music
 
-The tune is original to this game and generated when it starts, so there's no audio file. The notes are at the top of `src/music.rs`, and its volume is `MUSIC_VOLUME` in `src/config.rs`. To hear it on its own, run `cargo test --release export_music -- --ignored`, which writes `target/music.wav`.
+The two tunes are original to this game and generated when it starts, so there's no audio file. A calmer one plays in Relaxed and from world 4 on. The notes are at the top of `src/music.rs`, and the volume is `MUSIC_VOLUME` in `src/config.rs`. To hear them on their own, run `cargo test --release export_music -- --ignored`, which writes `target/music-day.wav` and `target/music-night.wav`.
 
 ### Making levels
 
