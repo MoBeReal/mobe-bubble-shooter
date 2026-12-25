@@ -3,7 +3,11 @@
 //!   Android: the app's private storage (MainActivity.java sets XDG_DATA_HOME)
 //!   Others:  ~/.local/share/bubble_shooter/save.txt
 
-use crate::config::{DAILY_WEEK, VOLUME_STEPS};
+use crate::config::VOLUME_STEPS;
+
+/// How many daily wins to remember: a streak is counted from them.
+const DAILY_LOG: usize = 400;
+
 use crate::game::Tally;
 use std::path::{Path, PathBuf};
 
@@ -13,6 +17,9 @@ pub struct SaveData {
     /// Number of levels the player may pick (always at least 1).
     pub unlocked: usize,
     pub level_best: Vec<u32>,
+    /// Fewest shots each level was won in (0 = not known: not won, or won
+    /// before version 0.8, which didn't keep it).
+    pub level_shots: Vec<u32>,
     /// Best star rating (0-3) per level.
     pub level_stars: Vec<u8>,
     /// The last daily challenge beaten (days since 1970; 0 = none yet), with
@@ -79,6 +86,7 @@ impl SaveData {
             rush_best: 0,
             unlocked: 1,
             level_best: vec![0; levels],
+            level_shots: vec![0; levels],
             level_stars: vec![0; levels],
             daily_day: 0,
             daily_shots: 0,
@@ -155,6 +163,11 @@ impl SaveData {
                         s.level_stars[i] = v.trim().parse::<u8>().unwrap_or(0).min(3);
                     }
                 }
+                "level_shots" => {
+                    for (i, v) in value.split(',').enumerate().take(levels) {
+                        s.level_shots[i] = v.trim().parse().unwrap_or(0);
+                    }
+                }
                 "level_best" => {
                     for (i, v) in value.split(',').enumerate().take(levels) {
                         s.level_best[i] = v.trim().parse().unwrap_or(0);
@@ -171,19 +184,33 @@ impl SaveData {
         s
     }
 
+    /// Notes a level won. Returns whether it's the best result there so far.
+    pub fn level_won(&mut self, i: usize, shots: u32, score: u32, stars: u8) -> bool {
+        let better = match self.level_shots[i] {
+            // An earlier win without a count of its shots: go by the stars.
+            0 => stars > self.level_stars[i],
+            fewest => shots < fewest,
+        };
+        self.level_stars[i] = self.level_stars[i].max(stars);
+        self.level_best[i] = self.level_best[i].max(score);
+        self.level_shots[i] = if self.level_shots[i] == 0 { shots } else { self.level_shots[i].min(shots) };
+        self.unlocked = self.unlocked.max(i + 2).min(self.level_best.len());
+        better
+    }
+
     /// Stars earned on `day`'s daily challenge, if it was beaten lately.
     pub fn daily_stars_on(&self, day: u32) -> Option<u8> {
         self.daily_log.iter().find(|e| e.0 == day).map(|e| e.1)
     }
 
-    /// Notes a daily challenge beaten. An older day than the last one only
-    /// goes in the log.
+    /// Notes a daily challenge beaten. An older day than the last one goes in
+    /// the log, and can mend the streak.
     pub fn daily_won(&mut self, day: u32, shots: u32, score: u32, stars: u8) {
         let stars_before = self.daily_stars_on(day).unwrap_or(0);
         self.daily_log.retain(|e| e.0 != day);
         self.daily_log.push((day, stars.max(stars_before)));
         self.daily_log.sort();
-        let extra = self.daily_log.len().saturating_sub(DAILY_WEEK as usize);
+        let extra = self.daily_log.len().saturating_sub(DAILY_LOG);
         self.daily_log.drain(..extra);
         if day == self.daily_day {
             self.daily_shots = self.daily_shots.min(shots);
@@ -191,12 +218,18 @@ impl SaveData {
             self.daily_stars = self.daily_stars.max(stars);
         } else if day > self.daily_day {
             self.daily_streak = if self.daily_day + 1 == day { self.daily_streak + 1 } else { 1 };
-            self.longest_streak = self.longest_streak.max(self.daily_streak);
             self.daily_day = day;
             self.daily_shots = shots;
             self.daily_best = score;
             self.daily_stars = stars;
         }
+        // Catching up on a missed day joins the days on both sides of it.
+        let mut run = 0;
+        while run < self.daily_day && self.daily_stars_on(self.daily_day - run).is_some() {
+            run += 1;
+        }
+        self.daily_streak = self.daily_streak.max(run);
+        self.longest_streak = self.longest_streak.max(self.daily_streak);
     }
 
     /// Days in a row, as long as today's board can still continue them.
@@ -205,16 +238,18 @@ impl SaveData {
     }
 
     pub fn store(&self) {
+        let fewest: Vec<String> = self.level_shots.iter().map(|n| n.to_string()).collect();
         let bests: Vec<String> = self.level_best.iter().map(|b| b.to_string()).collect();
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
         let log: Vec<String> = self.daily_log.iter().map(|(day, stars)| format!("{day}:{stars}")).collect();
         let text = format!(
-            "endless_best={}\nrush_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{},{}\ndaily_log={}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nsound_level={}\nmusic_level={}\n",
+            "endless_best={}\nrush_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\nlevel_shots={}\ndaily={},{},{},{},{},{}\ndaily_log={}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nsound_level={}\nmusic_level={}\n",
             self.endless_best,
             self.rush_best,
             self.unlocked,
             bests.join(","),
             stars.join(","),
+            fewest.join(","),
             self.daily_day,
             self.daily_shots,
             self.daily_best,
@@ -250,6 +285,19 @@ mod tests {
     }
 
     #[test]
+    fn a_level_keeps_its_fewest_shots() {
+        let mut s = SaveData::new(3);
+        assert!(s.level_won(0, 12, 900, 2));
+        assert!(!s.level_won(0, 12, 2000, 2) && !s.level_won(0, 15, 100, 1));
+        assert!(s.level_won(0, 9, 100, 3));
+        assert_eq!((s.level_shots[0], s.level_best[0], s.level_stars[0], s.unlocked), (9, 2000, 3, 2));
+        // Won in an older version, which only kept the stars.
+        s.level_stars[1] = 3;
+        assert!(!s.level_won(1, 20, 100, 2), "worse than it was");
+        assert_eq!((s.level_shots[1], s.level_stars[1]), (20, 3));
+    }
+
+    #[test]
     fn daily_wins_build_a_streak() {
         let mut s = SaveData::new(1);
         s.daily_won(100, 20, 500, 2);
@@ -259,13 +307,24 @@ mod tests {
         assert_eq!((s.daily_shots, s.daily_streak), (30, 2));
         s.daily_won(99, 1, 9999, 3); // an old board finished late
         assert_eq!((s.daily_day, s.daily_shots), (101, 30));
-        assert_eq!((s.streak(101), s.streak(102), s.streak(103)), (2, 2, 0));
+        assert_eq!((s.streak(101), s.streak(102), s.streak(103)), (3, 3, 0));
         s.daily_won(105, 10, 10, 1);
-        assert_eq!((s.daily_streak, s.longest_streak), (1, 2));
+        assert_eq!((s.daily_streak, s.longest_streak), (1, 3));
         assert_eq!(s.daily_log, [(99, 3), (100, 2), (101, 1), (105, 1)]);
         for day in 106..120 {
             s.daily_won(day, 9, 9, 3);
         }
-        assert_eq!((s.daily_log.len(), s.daily_stars_on(119), s.daily_stars_on(105)), (7, Some(3), None));
+        assert_eq!((s.daily_stars_on(119), s.daily_stars_on(104)), (Some(3), None));
+        // Days 102 to 104 are missing. Filling the gap joins everything up.
+        assert_eq!(s.daily_streak, 15);
+        s.daily_won(104, 9, 9, 1);
+        s.daily_won(102, 9, 9, 1);
+        assert_eq!(s.daily_streak, 16);
+        s.daily_won(103, 9, 9, 1);
+        assert_eq!((s.daily_streak, s.longest_streak, s.daily_day), (21, 21, 119));
+        for day in 120..700 {
+            s.daily_won(day, 9, 9, 3);
+        }
+        assert_eq!((s.daily_log.len(), s.daily_streak), (DAILY_LOG, 601), "still counted when the log is full");
     }
 }

@@ -1106,7 +1106,9 @@ mod tests {
 
     #[test]
     fn endless_announces_each_step_once() {
-        let mut g = empty_game();
+        // Fixed dice: how many of each kind turn up is luck.
+        let mut g = Game::with_dice(Mode::Endless, Dice::new(1));
+        g.grid = Grid::empty();
         assert_eq!((g.colors, g.misses_per_row), (4, 6));
         g.score = 2_100;
         g.update_difficulty();
@@ -1120,11 +1122,17 @@ mod tests {
         for _ in 0..12 {
             g.add_row(&Audio::silent());
         }
-        let kinds = [Cell::Stone, Cell::Bomb].map(|k| g.grid.count(|c| c == k));
-        let ice = g.grid.count(|c| matches!(c, Cell::Ice(_)));
-        let chameleons = g.grid.count(|c| matches!(c, Cell::Chameleon(..)));
-        assert!(kinds[0] + kinds[1] + ice + chameleons > 5);
-        assert!(g.grid.count(|c| matches!(c, Cell::Color(_))) > 80);
+        let kinds: [fn(Cell) -> bool; 6] = [
+            |c| c == Cell::Stone,
+            |c| c == Cell::Bomb,
+            |c| matches!(c, Cell::Ice(_)),
+            |c| matches!(c, Cell::Chameleon(..)),
+            |c| matches!(c, Cell::Clock(..)),
+            |c| matches!(c, Cell::Pot(_)),
+        ];
+        assert!(kinds.iter().all(|&kind| g.grid.count(kind) > 0), "every kind turns up");
+        let plain = g.grid.count(|c| matches!(c, Cell::Color(_)));
+        assert!(plain * 2 > g.grid.count(|c| c.occupied()), "but most are plain");
     }
 
     #[test]

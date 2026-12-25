@@ -636,8 +636,8 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     let line = match g.mode {
         Mode::Relaxed => String::new(),
         _ if best == 0 => String::new(),
-        // A daily challenge is about the fewest shots.
-        Mode::Daily(_) => format!("Best {best} shot{}", if best == 1 { "" } else { "s" }),
+        // Stars are about the fewest shots.
+        Mode::Level(_) | Mode::Daily(_) => format!("Best {best} shot{}", if best == 1 { "" } else { "s" }),
         _ => format!("Best {}", ui::grouped(best.max(g.score))),
     };
     if !line.is_empty() {
@@ -951,7 +951,7 @@ pub fn settings_overlay(save: &SaveData, input: &Input) -> Option<SettingsAction
 }
 
 fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
-    let panel = Rect::new(50.0, 170.0, VW - 100.0, 400.0);
+    let panel = Rect::new(50.0, 170.0, VW - 100.0, 418.0);
     ui::card(panel, 18.0, PANEL);
     ui::text_shadowed("Settings", VW / 2.0, 226.0, 36.0, 1.0, WHITE);
     let (left, right) = (panel.x + 24.0, panel.right() - 24.0);
@@ -990,6 +990,8 @@ fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
     if toggle("Calm effects", "No shaking or flashing", 434.0, save.calm) {
         action = Some(Setting::Calm);
     }
+    let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
+    ui::text_centered(version, VW / 2.0, panel.bottom() - 14.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
     if ui::button(Rect::new(VW / 2.0 - 90.0, 504.0, 180.0, 48.0), "Done", 22.0, input, true) {
         return Some(SettingsAction::Close);
     }
@@ -1230,7 +1232,7 @@ pub fn week(save: &SaveData, input: &Input) -> Option<WeekAction> {
 fn week_page(save: &SaveData, input: &Input) -> Option<WeekAction> {
     let today = daily::today();
     ui::text_shadowed("Daily challenge", VW / 2.0, 70.0, 36.0, 1.0, WHITE);
-    let note = format!("Next one in {} h. Only today's counts for your streak.", daily::hours_left());
+    let note = format!("Next one in {} h. Catching up keeps your streak going.", daily::hours_left());
     ui::text_centered(&note, VW / 2.0, 98.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.6));
     let mut action = None;
     for i in 0..DAILY_WEEK {
