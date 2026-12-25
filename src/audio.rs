@@ -5,6 +5,7 @@
 use crate::config::{MUSIC_PAUSED, MUSIC_VOLUME};
 use crate::music::{self, Tune};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
+use std::collections::VecDeque;
 use std::f32::consts::TAU;
 use std::thread::JoinHandle;
 
@@ -70,6 +71,9 @@ enum Music {
     None,
     /// Being composed on their own threads, so the menu appears straight away.
     Coming(Vec<JoinHandle<Vec<u8>>>),
+    /// Handing them to the sound library, which holds up the game for a moment
+    /// each time, so they go one by one with a pause (`wait`, in seconds) after.
+    Loading { wavs: VecDeque<Vec<u8>>, done: Vec<Track>, wait: f32 },
     /// In the order of `Tune::ALL`.
     Ready(Vec<Track>),
 }
@@ -98,13 +102,22 @@ impl Audio {
             if !threads.iter().all(|t| t.is_finished()) {
                 return;
             }
-            let mut tracks = Vec::new();
-            for thread in std::mem::take(threads) {
-                let Ok(wav) = thread.join() else { continue };
-                if let Ok(sound) = load_sound_from_bytes(&wav).await {
-                    tracks.push(Track { sound, playing: false, volume: 0.0 });
-                }
+            let wavs = std::mem::take(threads).into_iter().filter_map(|t| t.join().ok()).collect();
+            self.music = Music::Loading { wavs, done: Vec::new(), wait: 0.0 };
+        }
+        if let Music::Loading { wavs, done, wait } = &mut self.music {
+            *wait -= dt;
+            if *wait > 0.0 {
+                return;
             }
+            if let Some(wav) = wavs.pop_front() {
+                if let Ok(sound) = load_sound_from_bytes(&wav).await {
+                    done.push(Track { sound, playing: false, volume: 0.0 });
+                }
+                *wait = 0.3;
+                return;
+            }
+            let tracks = std::mem::take(done);
             self.music = if tracks.len() == Tune::ALL.len() { Music::Ready(tracks) } else { Music::None };
         }
         let Music::Ready(tracks) = &mut self.music else { return };
