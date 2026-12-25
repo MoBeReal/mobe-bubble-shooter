@@ -768,7 +768,7 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
     let b1 = Rect::new(VW / 2.0 - 120.0, y + 112.0, 240.0, 50.0);
     let b2 = Rect::new(VW / 2.0 - 120.0, y + 176.0, 240.0, 50.0);
     // Not straight away, in case Enter was still being used to shoot.
-    let enter = age > 0.5 && is_key_pressed(KeyCode::Enter);
+    let enter = age > 0.5 && ui::enter_pressed(input);
     let won_more = won && !last_level && matches!(g.mode, Mode::Level(_));
     if won_more {
         if ui::button(b1, "Next level", 22.0, input, true) || enter {
@@ -864,13 +864,12 @@ fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
     action.map(SettingsAction::Change)
 }
 
-/// `keys` is false while the settings are open on top.
-pub fn pause_overlay(input: &Input, keys: bool) -> Option<PauseAction> {
+pub fn pause_overlay(input: &Input) -> Option<PauseAction> {
     dim(0.6);
-    placed(0.5, input, |input| pause_panel(input, keys))
+    placed(0.5, input, |input| pause_panel(input))
 }
 
-fn pause_panel(input: &Input, keys: bool) -> Option<PauseAction> {
+fn pause_panel(input: &Input) -> Option<PauseAction> {
     let panel = Rect::new(70.0, 184.0, VW - 140.0, 372.0);
     ui::card(panel, 18.0, PANEL);
     ui::text_shadowed("Paused", VW / 2.0, 239.0, 38.0, 1.0, WHITE);
@@ -879,7 +878,7 @@ fn pause_panel(input: &Input, keys: bool) -> Option<PauseAction> {
     let b1 = Rect::new(VW / 2.0 - 110.0, 292.0, 220.0, 50.0);
     let b2 = Rect::new(VW / 2.0 - 110.0, 354.0, 220.0, 50.0);
     let b3 = Rect::new(VW / 2.0 - 110.0, 416.0, 220.0, 50.0);
-    if ui::button(b1, "Resume", 22.0, input, true) || (keys && is_key_pressed(KeyCode::Enter)) {
+    if ui::button(b1, "Resume", 22.0, input, true) || ui::enter_pressed(input) {
         return Some(PauseAction::Resume);
     }
     if ui::button(b2, "Restart", 22.0, input, true) {
@@ -1135,7 +1134,7 @@ fn level_page(save: &SaveData, waiting: &Unfinished, page: usize, input: &Input)
         }
         let open = i < save.unlocked;
         let rect = Rect::new(x, 145.0 + row as f32 * (h + 12.0), w, h);
-        let hover = open && input.over(rect);
+        let (hover, pressed) = if open { ui::clickable(rect, input) } else { (false, false) };
         let lift = if hover { -3.0 } else { 0.0 };
         let r = Rect::new(rect.x, rect.y + lift, w, h);
         let bg = match (open, hover) {
@@ -1155,7 +1154,7 @@ fn level_page(save: &SaveData, waiting: &Unfinished, page: usize, input: &Input)
         } else {
             ui::text_centered("Locked", cx, r.y + 80.0, 12.0, Color::new(1.0, 1.0, 1.0, 0.28));
         }
-        if hover && input.left {
+        if pressed {
             action = Some(LevelAction::Play(i));
         }
     }

@@ -236,6 +236,7 @@ fn read_input(tracker: &mut touch::Tracker) -> Input {
             left: is_mouse_button_pressed(MouseButton::Left),
             right: is_mouse_button_pressed(MouseButton::Right),
             finger: None,
+            keys: true,
         };
     }
     let touches: Vec<_> = raw_touches().into_iter().map(|(id, phase, p)| (id, phase, l.to_virtual(p))).collect();
@@ -247,6 +248,7 @@ fn read_input(tracker: &mut touch::Tracker) -> Input {
         left: finger.is_some_and(|f| f.released),
         right: false,
         finger,
+        keys: true,
     }
 }
 
@@ -275,6 +277,7 @@ async fn main() {
     let mut gfx = gfx::Gfx::new();
     let mut cursor_locked = false;
     let mut tracker = touch::Tracker::default();
+    let mut last_mouse = Vec2::ZERO;
 
     loop {
         let dt = get_frame_time().min(1.0 / 30.0);
@@ -295,6 +298,8 @@ async fn main() {
         let mut post = gfx::PostFx::default();
 
         let real_input = read_input(&mut tracker);
+        ui::begin_keys(real_input.mouse.distance(last_mouse) > 0.5);
+        last_mouse = real_input.mouse;
         // While the settings are open, the screen behind them gets no input.
         let input = if settings_open { real_input.nothing() } else { real_input };
         // Android's Back button or swipe does what Esc does on a keyboard.
@@ -426,7 +431,7 @@ async fn main() {
 
                 if *paused {
                     quiet = true;
-                    match render::pause_overlay(&input, !settings_open) {
+                    match render::pause_overlay(&input) {
                         Some(render::PauseAction::Resume) => *paused = false,
                         Some(render::PauseAction::Restart) => {
                             audio.play(Sfx::Click);
@@ -484,9 +489,13 @@ async fn main() {
                 None => {}
             }
         }
+        if settings_open != settings_were_open {
+            ui::reset_keys();
+        }
         if let Some(s) = next {
             screen = s;
             fade = 1.0;
+            ui::reset_keys();
             if !matches!(screen, Screen::Play { .. }) {
                 waiting = unfinished();
             }

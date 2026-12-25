@@ -29,7 +29,7 @@ Match three or more of the same colour to pop them. Anything left hanging falls 
 | Left / Right arrows (or A / D) | Turn the aim; hold Shift for fine control |
 | Left click, Up, W or Enter | Shoot |
 | Right click / Space | Swap current and next bubble |
-| Enter, on the pause and end screens | Resume, next level or try again |
+| Up / Down or Tab, then Enter | Choose buttons on the menus. Enter alone resumes, or goes to the next level |
 | Esc | Pause (frees the mouse); from the pause screen you can restart or quit to the menu |
 | M | Sound effects on/off |
 | N | Music on/off |
