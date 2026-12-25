@@ -38,7 +38,7 @@ fn worlds_beaten(save: &SaveData) -> u32 {
 pub const ALL: [Award; 12] = [
     Award { name: "First steps", how: "Beat 5 levels", goal: 5, progress: beaten },
     Award { name: "Traveller", how: "Beat 3 whole worlds", goal: 3, progress: worlds_beaten },
-    Award { name: "Storm chaser", how: "Beat all 6 worlds", goal: 6, progress: worlds_beaten },
+    Award { name: "Globetrotter", how: "Beat all 7 worlds", goal: 7, progress: worlds_beaten },
     Award { name: "Sharp eye", how: "3 stars in 10 levels", goal: 10, progress: perfect },
     Award { name: "Perfectionist", how: "3 stars in 40 levels", goal: 40, progress: perfect },
     Award { name: "On a roll", how: "Hit 10 times in a row", goal: 10, progress: |s| s.totals.streak },

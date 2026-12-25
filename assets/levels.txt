@@ -654,3 +654,133 @@ YYYY#BB#RRRR
 #ggg=RR=ggg
 BBYYRRPPYYBB
 GGRR1GG3BBY
+
+// ===========================================================================
+world: Gallery | Every piece, and a few pictures
+
+level: Tree Lights
+goal: stars
+par: 9
+misses: 6
+BBPPBBPPBBPP
+PPBBP*PBBPP
+BBPPBGGBPPBB
+PPBBGYGBBPP
+BBPPGRGGPPBB
+PPBGGYGGBPP
+BBPGG@GRGPBB
+PPBBPOPBBPP
+
+level: Cold Heart
+par: 10
+misses: 6
+YYGGYYGGYYGG
+YRRGYYYGRRY
+GRRRRGGRRRRG
+YRrrR=RrrRY
+GYRrrRRrrRYG
+YGRRrRrRRGY
+GGYYRRRRYYGG
+YYGGYRYGGYY
+
+level: Big Fish
+par: 12
+goal: score 7500
+misses: 6
+BBBGGGBBBGGG
+GGBBGGBBGGB
+BBPPOOBBGGOO
+GPYPOOOBGOO
+O#OO11OOPPOG
+BOPPOOPGBOO
+GGOOPPGGBBOO
+BBGGBB#GGBB
+
+level: Butterfly
+par: 15
+goal: stars
+misses: 6
+PP##YYYY##PP
+PP*PY#YP*PP
+PPPP2YY2PPPP
+GPPPP#PPPPG
+GGBBB##BBBGG
+GB*BB#BB*BG
+GGBBG##GBBGG
+
+level: Lift-off
+par: 14
+misses: 0
+timer: 13
+BBBBPPPPBBBB
+BBPPRRRPPBB
+BBPYRRRRYPBB
+PPBY#B#YBPP
+BBPPY==YPPBB
+PPBRY@YRBPP
+BBRRYYYYRRBB
+PPBBOOOBBPP
+
+level: Royal Crown
+par: 10
+shots: 18
+misses: 6
+PPPBBBPPPBBB
+BBPPBBBPPBB
+YPPYPYYPYPPY
+YRPYYRYYPRY
+Y3YRRrrRRY3Y
+YbYY=g=YYbY
+PPYYRYYRYYPP
+
+level: Snowman
+par: 10
+goal: stars
+misses: 6
+PPBBPPBBPPBB
+BBPPYYYPPBB
+PPBYYYYYYBPP
+BBPbybybPBB
+PPBBbOObBBPP
+BBPbr*rbPBB
+PPBbg*@gbBPP
+BBPbg*gbPBB
+
+level: Ladybird
+par: 10
+misses: 5
+GGYYGGYYGGYY
+YYGG###GGYY
+GGYR####RYGG
+YGRR@#@RRGY
+GRRRR##RRRRG
+YR@RR#RR@RY
+GGRRR##RRRGG
+YYGRR#RRGYY
+
+level: Sunrise Peak
+par: 13
+goal: score 7500
+misses: 0
+timer: 12
+BBPPBBPPBBPP
+PPBBPPBBYYP
+BBPPrBBPYYBB
+PPBrr#PPBBP
+BBg#Yr#BBOPP
+G2gO@OPOG2G
+GGGG=GGOO=GG
+
+level: Dragon
+par: 15
+goal: stars
+misses: 5
+YYYY##YY##RR
+#RRPPYYGGRR
+RRGG3YY3GGPP
+RG*GGOGG*GR
+PPGrrGGrrGPP
+PBG#Y@Y#GBP
+BBPG2OO2GPBB
+#*PPOBOPP*#
+BBYYRRPPRRYY

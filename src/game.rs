@@ -1373,6 +1373,8 @@ mod tests {
         // Parsing validates layouts, attachment and goals; this makes sure it ran.
         assert!(levels::all().len() >= 10);
         for i in 0..levels::all().len() {
+            let same_name = levels::all().iter().filter(|l| l.name == levels::all()[i].name).count();
+            assert_eq!(same_name, 1, "two levels are called {}", levels::all()[i].name);
             let g = Game::new(Mode::Level(i));
             assert_eq!(g.status, Status::Playing);
         }

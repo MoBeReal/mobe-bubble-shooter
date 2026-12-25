@@ -247,6 +247,7 @@ fn world_sky(world: usize) -> Color {
         3 => Color::new(0.24, 0.11, 0.17, 1.0),  // Pressure: deep red
         4 => Color::new(0.07, 0.19, 0.16, 1.0),  // Chameleons: jungle green
         5 => Color::new(0.14, 0.18, 0.28, 1.0),  // Storm: steel blue
+        6 => Color::new(0.22, 0.17, 0.12, 1.0),  // Gallery: warm wood
         _ => SKY,
     }
 }
