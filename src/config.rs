@@ -154,6 +154,7 @@ pub const OUTER_BG: Color = Color::new(0.04, 0.05, 0.09, 1.0);
 pub const BG: Color = Color::new(0.086, 0.11, 0.176, 1.0);
 pub const PANEL: Color = Color::new(0.13, 0.16, 0.25, 1.0);
 pub const ACCENT: Color = Color::new(1.0, 0.82, 0.3, 1.0);
+pub const LIGHTNING: Color = Color::new(0.62, 0.86, 1.0, 1.0);
 pub const STONE: Color = Color::new(0.6, 0.62, 0.67, 1.0);
 
 pub fn palette(i: u8) -> Color {

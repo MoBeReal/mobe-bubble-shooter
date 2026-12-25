@@ -681,6 +681,7 @@ impl Game {
         let mut doomed = [[false; COLS]; ROWS];
         let mut order: Vec<(usize, usize)> = Vec::new();
         let mut blasts: Vec<Vec2> = Vec::new();
+        let mut bolts: Vec<Vec2> = Vec::new();
         let mut queue = seed;
         while let Some((r, c)) = queue.pop() {
             if doomed[r][c] || !self.grid.cells[r][c].occupied() {
@@ -693,8 +694,12 @@ impl Game {
                 blasts.push(p);
                 queue.extend(self.cells_within(p, BOARD_BOMB_RADIUS));
             }
+            if self.grid.cells[r][c] == Cell::Bolt {
+                bolts.push(self.grid.cell_pos(r, c));
+                queue.extend((0..self.grid.row_len(r)).map(|c| (r, c)));
+            }
             for (nr, nc) in self.grid.neighbors(r, c) {
-                if self.grid.cells[nr][nc] == Cell::Bomb && !doomed[nr][nc] {
+                if matches!(self.grid.cells[nr][nc], Cell::Bomb | Cell::Bolt) && !doomed[nr][nc] {
                     queue.push((nr, nc));
                 }
             }
@@ -720,6 +725,12 @@ impl Game {
         }
         for (i, &p) in blasts.iter().enumerate() {
             self.fx.blast(p, i as f32 * 0.08);
+        }
+        for (i, &p) in bolts.iter().enumerate() {
+            self.fx.lightning(p, i as f32 * 0.08);
+        }
+        if !bolts.is_empty() {
+            audio.play(Sfx::Zap);
         }
         if !blasts.is_empty() {
             audio.play(Sfx::Bomb);
@@ -776,7 +787,7 @@ impl Game {
                 let s = if left == 1 { "" } else { "s" };
                 self.fx.callout(format!("{left} star{s} to go"), ACCENT, 38.0);
             }
-        } else if blasts.len() >= 2 {
+        } else if blasts.len() + bolts.len() >= 2 {
             self.fx.callout("Chain reaction!", ORANGE, 42.0);
         } else if d >= 5 {
             self.fx.callout("Avalanche!", palette(2), 46.0);
@@ -1150,6 +1161,24 @@ mod tests {
         assert_eq!(g.grid.cells[0][5], Cell::Empty);
         assert_eq!(g.grid.cells[0][6], Cell::Empty);
         assert_eq!(g.grid.cells[0][11], Cell::Color(4));
+    }
+
+    #[test]
+    fn lightning_clears_its_row_and_sets_off_what_it_touches() {
+        let mut g = empty_game();
+        for c in 0..COLS {
+            g.grid.cells[0][c] = Cell::Color(4);
+        }
+        // Row 1: R R . = # G G B B G G, with another bolt below the far end.
+        for (c, cell) in [(0, Cell::Color(0)), (1, Cell::Color(0)), (3, Cell::Bolt), (4, Cell::Stone), (9, Cell::Color(1))] {
+            g.grid.cells[1][c] = cell;
+        }
+        g.grid.cells[2][9] = Cell::Bolt;
+        g.grid.cells[2][10] = Cell::Color(3);
+        g.land(g.grid.cell_pos(1, 2), Ammo::Color(0), &Audio::silent());
+        assert!((0..g.grid.row_len(1)).all(|c| g.grid.cells[1][c] == Cell::Empty));
+        assert!((0..COLS).all(|c| g.grid.cells[2][c] == Cell::Empty));
+        assert!((0..COLS).all(|c| g.grid.cells[0][c] == Cell::Color(4)), "other rows stay");
     }
 
     #[test]

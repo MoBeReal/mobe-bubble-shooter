@@ -17,6 +17,7 @@
 //                 on the board after every shot
 //   *             star (free it by dropping or blasting it)
 //   @             bomb (goes off when anything next to it is destroyed)
+//   =             lightning (clears its whole row when anything next to it is destroyed)
 //   #             stone (can't be matched; falls when cut loose)
 //   .             empty
 // Every bubble must connect to the top row. `cargo test` checks all of this,
@@ -543,3 +544,113 @@ timer: 13
 #B*B4RR4Y*Y
 YY5P1BB1P5RR
 GGGrrrrrGGG
+
+// ===========================================================================
+world: Storm | Lightning clears a whole row
+
+level: First Strike
+tip: Lightning clears its whole row when anything next to it pops.
+par: 6
+misses: 7
+RRRGGGBBBRRR
+RRGGG=BBRRR
+BBBRRRGGGBBB
+GGBBBRRRGG=
+RRRYYYBBBGGG
+
+level: Lightning Rods
+par: 9
+misses: 6
+RRBBYYGGRRBB
+#R=B#Y#G=R#
+GGRRBBYYGGRR
+#B=Y#G#R=B#
+YYGGRRBBYYGG
+
+level: Star Storm
+par: 10
+goal: stars
+misses: 6
+RRGGBBYYRRGG
+RG*GBYYR*GG
+YYRRGGBBYYRR
+YR*GGBBY*RR
+####=###=###
+BBYYRRGGBBY
+GGBBYYRRGGBB
+
+level: Iron Clouds
+par: 15
+misses: 6
+RRYYBBGGRRYY
+####=######
+GGRRYYBBGGRR
+YYBBGGRRYYB
+######=#####
+BBGGRRYYBBG
+
+level: Charged Ice
+par: 10
+misses: 6
+rrggbbyyrrgg
+RGG=BYYRRGG
+yyrrggbbyyrr
+YRRGGBB=YRR
+BBYYRRGGBBYY
+GBBYYRRGGBB
+
+level: Short Circuit
+par: 9
+shots: 15
+misses: 6
+RRGGBBPPYYRR
+=GBBPPYYRR=
+PPYYRRGGBBPP
+YYRR=GBBPPY
+GGBBPPYYRRGG
+=BPPYYRRGG=
+
+level: Thunder Run
+par: 20
+misses: 0
+timer: 14
+RRGGBBYYRRGG
+RGGBBYYRRGG
+YYRRGGBBYYRR
+YRR=GGBB=YR
+BBYYRRGGBBYY
+
+level: Shifting Winds
+par: 12
+misses: 5
+R1GG2BB3YY4R
+RG=B2YYR=1G
+YY4RR1GG2BB3
+YRR1G=B2YY4
+BB3YY4RR1GG2
+
+level: Power Surge
+par: 13
+goal: score 4000
+misses: 6
+############
+RRGGBBYYRRG
+GGBBYYRRGGBB
+BBYYRRGGBBY
+YYRRGGBBYYRR
+###=###=###
+RRGGBBYYRRGG
+
+level: Eye of the Storm
+par: 27
+goal: stars
+misses: 0
+timer: 13
+#PPP#YY#BBB#
+#P*P1YY3B*B
+##GGGRRGGG##
+#B*BYRRY*Y#
+YYYY#BB#RRRR
+#ggg=RR=ggg
+BBYYRRPPYYBB
+GGRR1GG3BBY

@@ -123,6 +123,16 @@ pub fn draw_cell(pos: Vec2, cell: Cell, r: f32, alpha: f32) {
             let flicker = 0.7 + 0.3 * (t * 23.0 + pos.x).sin();
             gfx::glow(tip, r * 0.7 * flicker, Color::new(1.0, 0.55, 0.15, 0.85 * alpha));
         }
+        Cell::Bolt => {
+            let pulse = 0.5 + 0.5 * (t * 5.0 + pos.x * 0.07).sin();
+            gfx::glow(pos, r * 1.7, with_alpha(LIGHTNING, (0.2 + 0.15 * pulse) * alpha));
+            gfx::ball(pos, r - 0.5, Color::new(0.2, 0.27, 0.5, 1.0), alpha, Vec2::ONE);
+            // A zigzag: two slanted halves meeting in the middle.
+            let p = |x: f32, y: f32| pos + vec2(x, y) * r;
+            let c = Color::new(1.0, 0.95, 0.55, alpha);
+            draw_triangle(p(0.18, -0.68), p(-0.42, 0.12), p(0.08, 0.12), c);
+            draw_triangle(p(-0.18, 0.68), p(0.42, -0.12), p(-0.08, -0.12), c);
+        }
         Cell::Empty => {}
     }
 }
@@ -421,6 +431,17 @@ fn draw_particles(g: &Game, shake: Vec2) {
             }
             Kind::Flash => {
                 gfx::glow(p.pos, R * 1.8 * p.size, with_alpha(p.tint, 0.9 * (1.0 - k)));
+            }
+            Kind::Bolt => {
+                // Redrawn with new corners a few times, so it flickers.
+                let frame = (k * 5.0) as u32 + p.rot as u32 * 8;
+                let y = |i: u32| p.pos.y + if i % 12 == 0 { 0.0 } else { (hash(i, frame) - 0.5) * 26.0 };
+                for (width, a) in [(9.0, 0.25), (3.5, 0.95)] {
+                    for i in 0..12u32 {
+                        let x = |i: u32| i as f32 * VW / 12.0;
+                        draw_line(x(i), y(i), x(i + 1), y(i + 1), width * (1.0 - 0.6 * k), with_alpha(p.tint, a * (1.0 - k)));
+                    }
+                }
             }
             Kind::Fall => {
                 if p.delay > 0.0 {

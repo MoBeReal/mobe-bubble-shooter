@@ -26,6 +26,8 @@ pub enum Sfx {
     Crack,
     /// A star freed.
     Star,
+    /// Lightning along a row.
+    Zap,
 }
 
 const POP_VARIANTS: usize = 8;
@@ -46,7 +48,8 @@ impl Sfx {
             Sfx::Click => 10,
             Sfx::Crack => 11,
             Sfx::Star => 12,
-            Sfx::Pop(i) => 13 + (i as usize).min(POP_VARIANTS - 1),
+            Sfx::Zap => 13,
+            Sfx::Pop(i) => 14 + (i as usize).min(POP_VARIANTS - 1),
         }
     }
 }
@@ -285,6 +288,12 @@ fn synth_all() -> Vec<Vec<u8>> {
 
     let mut b = Buf::new(0.9); // Star
     notes(&mut b, &[1568.0, 2093.0, 2637.0, 3136.0], 0.06, 0.25, 0.5, Wave::Sine, 0.2);
+    out.push(b.wav());
+
+    let mut b = Buf::new(0.45); // Zap
+    b.add(0.0, 0.3, 1.0, 1.0, Wave::Noise(0.8), 0.35, 2.5);
+    b.add(0.0, 0.22, 2600.0, 180.0, Wave::Square, 0.16, 1.5);
+    b.add(0.06, 0.35, 120.0, 50.0, Wave::Sine, 0.4, 2.0);
     out.push(b.wav());
 
     for i in 0..POP_VARIANTS {

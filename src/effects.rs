@@ -20,6 +20,8 @@ pub enum Kind {
     Shard,
     /// Quick white flash.
     Flash,
+    /// A jagged streak of lightning across the board at this height.
+    Bolt,
 }
 
 #[derive(Clone)]
@@ -180,7 +182,7 @@ impl Effects {
             }
             p.rot += p.spin * dt;
             match p.kind {
-                Kind::Pop | Kind::Ring | Kind::Flash => {}
+                Kind::Pop | Kind::Ring | Kind::Flash | Kind::Bolt => {}
                 Kind::Fall => {
                     p.vel.y += GRAVITY * dt;
                     p.pos += p.vel * dt;
@@ -270,6 +272,18 @@ impl Effects {
         self.particle(Kind::Flash, pos, Vec2::ZERO, Cell::Empty, ORANGE, 0.25).size = 2.2;
         self.sparks(pos, ORANGE, 16);
         self.sparks(pos, YELLOW, 8);
+        for p in &mut self.particles[start..] {
+            p.delay = delay;
+        }
+    }
+
+    /// Lightning along a whole row.
+    pub fn lightning(&mut self, pos: Vec2, delay: f32) {
+        self.shake = self.shake.max(5.0);
+        let start = self.particles.len();
+        self.particle(Kind::Bolt, pos, Vec2::ZERO, Cell::Empty, LIGHTNING, 0.4).rot = rand_range(0.0, 100.0);
+        self.particle(Kind::Flash, pos, Vec2::ZERO, Cell::Empty, LIGHTNING, 0.25).size = 2.0;
+        self.sparks(pos, LIGHTNING, 14);
         for p in &mut self.particles[start..] {
             p.delay = delay;
         }

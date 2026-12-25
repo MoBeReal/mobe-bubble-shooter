@@ -19,6 +19,8 @@ pub enum Cell {
     Chameleon(u8, u8),
     /// Explodes, clearing its neighbours, when anything next to it is destroyed.
     Bomb,
+    /// Clears its whole row when anything next to it is destroyed.
+    Bolt,
 }
 
 const COLOURS: &str = "RGBYPO";
@@ -32,6 +34,7 @@ impl Cell {
             '#' => Cell::Stone,
             '*' => Cell::Star,
             '@' => Cell::Bomb,
+            '=' => Cell::Bolt,
             // Grid::turn_chameleons works out the colour they change to.
             c @ '1'..='6' => Cell::Chameleon(c as u8 - b'1', c as u8 - b'1'),
             c if c.is_ascii_lowercase() => Cell::Ice(colour(c.to_ascii_uppercase())?),
@@ -46,6 +49,7 @@ impl Cell {
             Cell::Stone => '#',
             Cell::Star => '*',
             Cell::Bomb => '@',
+            Cell::Bolt => '=',
             Cell::Ice(k) => colour(k).to_ascii_lowercase(),
             Cell::Color(k) => colour(k),
             Cell::Chameleon(k, _) => (b'1' + k) as char,
@@ -84,7 +88,7 @@ impl Grid {
     /// half a bubble right), and so on alternately. Spaces are ignored.
     ///   R G B Y P O = colours, r g b y p o = the same colours frozen in ice,
     ///   1 2 3 4 5 6 = chameleons starting as those colours,
-    ///   * = star, @ = bomb, # = stone, . = empty
+    ///   * = star, @ = bomb, = = lightning, # = stone, . = empty
     pub fn from_layout(rows: &[&str]) -> Result<Self, String> {
         let mut g = Grid::empty();
         if rows.len() >= DEATH_ROW {
