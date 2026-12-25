@@ -210,8 +210,12 @@ impl Grid {
 
     /// Any coloured bubble left, frozen or not.
     pub fn has_colors(&self) -> bool {
-        self.all_cells()
-            .any(|(r, c)| matches!(self.cells[r][c], Cell::Color(_) | Cell::Ice(_) | Cell::Chameleon(..)))
+        self.colored() > 0
+    }
+
+    /// How many coloured bubbles are left, frozen or not.
+    pub fn colored(&self) -> usize {
+        self.count(|c| matches!(c, Cell::Color(_) | Cell::Ice(_) | Cell::Chameleon(..)))
     }
 
     pub fn count(&self, pred: impl Fn(Cell) -> bool) -> usize {

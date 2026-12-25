@@ -343,7 +343,12 @@ async fn main() {
                 if *paused {
                     game.release_touch();
                 } else {
+                    let before = game.score;
                     game.update(&input, &audio, dt);
+                    if game.mode == Mode::Endless && *old_best > 0 && before <= *old_best && game.score > *old_best {
+                        game.fx.callout("New best!", ACCENT, 48.0);
+                        audio.play(Sfx::Star);
+                    }
                     // Save an Endless best as soon as it's beaten: a phone can
                     // close the app at any time without warning.
                     if game.mode == Mode::Endless && game.score > save.endless_best {

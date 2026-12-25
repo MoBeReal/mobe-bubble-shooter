@@ -643,6 +643,16 @@ pub fn end_overlay(g: &Game, new_best: bool, input: &Input) -> Option<EndAction>
     placed(0.5, input, |input| end_panel(g, new_best, age, fade, input))
 }
 
+/// How close a lost level came.
+fn left_to_do(g: &Game) -> String {
+    let (n, what) = match g.goal {
+        Goal::Clear => (g.grid.colored(), "bubble"),
+        Goal::Stars => (g.stars_left(), "star"),
+        Goal::Score(target) => return format!("{} points short", target.saturating_sub(g.score)),
+    };
+    format!("{n} {what}{} left", if n == 1 { "" } else { "s" })
+}
+
 fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
     let slide = (1.0 - fade).powi(3) * 40.0;
     let won = g.status == Status::Won;
@@ -678,7 +688,9 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
     {
         let par = g.level.as_ref().map_or(0, |l| l.par);
         let s = if g.shots == 1 { "" } else { "s" };
-        let text = if !rated {
+        let text = if let (false, Some(_)) = (won, &g.level) {
+            left_to_do(g)
+        } else if !rated {
             format!("{} shot{s}  -  {} bubbles cleared", g.shots, g.tally.popped + g.tally.dropped)
         } else if g.rating < 3 { format!("{} shots  -  3 stars takes {par}", g.shots) } else { format!("{} shot{s}", g.shots) };
         ui::text_centered(&text, VW / 2.0, y + 73.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.65));
@@ -702,7 +714,16 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
     } else if ui::button(b1, if won { "Play again" } else { "Try again" }, 22.0, input, true) || enter {
         return Some(EndAction::Retry);
     }
-    if ui::button(b2, "Menu", 22.0, input, true) {
+    // After a win, Menu shares its row with another go at the level.
+    let mut menu = b2;
+    if won_more {
+        menu.w = (b2.w - 10.0) / 2.0;
+        let replay = Rect::new(b2.x + menu.w + 10.0, b2.y, menu.w, b2.h);
+        if ui::button(replay, "Replay", 19.0, input, true) {
+            return Some(EndAction::Retry);
+        }
+    }
+    if ui::button(menu, "Menu", if won_more { 19.0 } else { 22.0 }, input, true) {
         return Some(EndAction::Menu);
     }
     None
