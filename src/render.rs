@@ -236,9 +236,32 @@ pub fn draw_ammo(pos: Vec2, a: Ammo, r: f32, time: f32) {
 
 // ----- Background ------------------------------------------------------------------
 
-pub fn draw_background(t: f32) {
+/// The sky at the top of the menus and of Endless.
+const SKY: Color = Color::new(0.11, 0.14, 0.27, 1.0);
+
+/// Each world has its own.
+fn world_sky(world: usize) -> Color {
+    match world {
+        1 => Color::new(0.18, 0.12, 0.29, 1.0),  // Stars: violet
+        2 => Color::new(0.06, 0.18, 0.26, 1.0),  // Ice and Fire: cold teal
+        3 => Color::new(0.24, 0.11, 0.17, 1.0),  // Pressure: deep red
+        4 => Color::new(0.07, 0.19, 0.16, 1.0),  // Chameleons: jungle green
+        5 => Color::new(0.14, 0.18, 0.28, 1.0),  // Storm: steel blue
+        _ => SKY,
+    }
+}
+
+fn sky_of(g: &Game) -> Color {
+    match (g.mode, &g.level) {
+        (Mode::Level(_), Some(level)) => world_sky(level.world),
+        (Mode::Daily(_), _) => Color::new(0.2, 0.14, 0.23, 1.0), // plum
+        _ => SKY,
+    }
+}
+
+pub fn draw_background(t: f32, sky: Color) {
     let view = layout().view;
-    gfx::gradient(view);
+    gfx::gradient(view, sky);
     // Slowly rising, out-of-focus light blobs.
     for i in 0..16u32 {
         let span = view.h + 240.0;
@@ -255,7 +278,7 @@ pub fn draw_background(t: f32) {
 
 pub fn draw_game(g: &Game, best: u32) -> PostFx {
     let t = g.fx.time;
-    draw_background(t);
+    draw_background(t, sky_of(g));
     let warn = g.warning();
     let shake = if calm() { Vec2::ZERO } else { g.fx.board_offset(warn) };
 
@@ -893,7 +916,7 @@ pub enum MenuAction {
 
 pub fn menu(save: &SaveData, waiting: &Unfinished, input: &Input) -> Option<MenuAction> {
     let t = get_time() as f32;
-    draw_background(t);
+    draw_background(t, SKY);
 
     // A bobbing bubble ceiling for decoration, starting above the top edge on
     // a phone so it also fills in behind the status bar.
@@ -985,7 +1008,7 @@ pub enum RecordsAction {
 
 /// Best results and lifetime totals.
 pub fn records(save: &SaveData, input: &Input) -> Option<RecordsAction> {
-    draw_background(get_time() as f32);
+    draw_background(get_time() as f32, SKY);
     placed(0.4, input, |input| records_page(save, input))
 }
 
@@ -1034,7 +1057,7 @@ fn records_page(save: &SaveData, input: &Input) -> Option<RecordsAction> {
 /// Every award, with how far along the missing ones are. Returns true when
 /// Back is pressed.
 pub fn awards(save: &SaveData, input: &Input) -> bool {
-    draw_background(get_time() as f32);
+    draw_background(get_time() as f32, SKY);
     placed(0.4, input, |input| awards_page(save, input))
 }
 
@@ -1083,7 +1106,7 @@ pub enum LevelAction {
 
 /// One page per world: ten level tiles with their stars, plus page arrows.
 pub fn level_select(save: &SaveData, waiting: &Unfinished, page: usize, input: &Input) -> Option<LevelAction> {
-    draw_background(get_time() as f32);
+    draw_background(get_time() as f32, world_sky(page));
     placed(0.4, input, |input| level_page(save, waiting, page, input))
 }
 
