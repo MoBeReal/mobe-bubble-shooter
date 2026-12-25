@@ -3,7 +3,11 @@
 //!   Android: the app's private storage (MainActivity.java sets XDG_DATA_HOME)
 //!   Others:  ~/.local/share/bubble_shooter/save.txt
 
-use crate::config::{DAILY_WEEK, VOLUME_STEPS};
+use crate::config::VOLUME_STEPS;
+
+/// How many daily wins to remember: a streak is counted from them.
+const DAILY_LOG: usize = 400;
+
 use crate::game::Tally;
 use std::path::{Path, PathBuf};
 
@@ -199,14 +203,14 @@ impl SaveData {
         self.daily_log.iter().find(|e| e.0 == day).map(|e| e.1)
     }
 
-    /// Notes a daily challenge beaten. An older day than the last one only
-    /// goes in the log.
+    /// Notes a daily challenge beaten. An older day than the last one goes in
+    /// the log, and can mend the streak.
     pub fn daily_won(&mut self, day: u32, shots: u32, score: u32, stars: u8) {
         let stars_before = self.daily_stars_on(day).unwrap_or(0);
         self.daily_log.retain(|e| e.0 != day);
         self.daily_log.push((day, stars.max(stars_before)));
         self.daily_log.sort();
-        let extra = self.daily_log.len().saturating_sub(DAILY_WEEK as usize);
+        let extra = self.daily_log.len().saturating_sub(DAILY_LOG);
         self.daily_log.drain(..extra);
         if day == self.daily_day {
             self.daily_shots = self.daily_shots.min(shots);
@@ -214,12 +218,18 @@ impl SaveData {
             self.daily_stars = self.daily_stars.max(stars);
         } else if day > self.daily_day {
             self.daily_streak = if self.daily_day + 1 == day { self.daily_streak + 1 } else { 1 };
-            self.longest_streak = self.longest_streak.max(self.daily_streak);
             self.daily_day = day;
             self.daily_shots = shots;
             self.daily_best = score;
             self.daily_stars = stars;
         }
+        // Catching up on a missed day joins the days on both sides of it.
+        let mut run = 0;
+        while run < self.daily_day && self.daily_stars_on(self.daily_day - run).is_some() {
+            run += 1;
+        }
+        self.daily_streak = self.daily_streak.max(run);
+        self.longest_streak = self.longest_streak.max(self.daily_streak);
     }
 
     /// Days in a row, as long as today's board can still continue them.
@@ -297,13 +307,24 @@ mod tests {
         assert_eq!((s.daily_shots, s.daily_streak), (30, 2));
         s.daily_won(99, 1, 9999, 3); // an old board finished late
         assert_eq!((s.daily_day, s.daily_shots), (101, 30));
-        assert_eq!((s.streak(101), s.streak(102), s.streak(103)), (2, 2, 0));
+        assert_eq!((s.streak(101), s.streak(102), s.streak(103)), (3, 3, 0));
         s.daily_won(105, 10, 10, 1);
-        assert_eq!((s.daily_streak, s.longest_streak), (1, 2));
+        assert_eq!((s.daily_streak, s.longest_streak), (1, 3));
         assert_eq!(s.daily_log, [(99, 3), (100, 2), (101, 1), (105, 1)]);
         for day in 106..120 {
             s.daily_won(day, 9, 9, 3);
         }
-        assert_eq!((s.daily_log.len(), s.daily_stars_on(119), s.daily_stars_on(105)), (7, Some(3), None));
+        assert_eq!((s.daily_stars_on(119), s.daily_stars_on(104)), (Some(3), None));
+        // Days 102 to 104 are missing. Filling the gap joins everything up.
+        assert_eq!(s.daily_streak, 15);
+        s.daily_won(104, 9, 9, 1);
+        s.daily_won(102, 9, 9, 1);
+        assert_eq!(s.daily_streak, 16);
+        s.daily_won(103, 9, 9, 1);
+        assert_eq!((s.daily_streak, s.longest_streak, s.daily_day), (21, 21, 119));
+        for day in 120..700 {
+            s.daily_won(day, 9, 9, 3);
+        }
+        assert_eq!((s.daily_log.len(), s.daily_streak), (DAILY_LOG, 601), "still counted when the log is full");
     }
 }
