@@ -402,7 +402,10 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
         if p.big {
             gfx::glow(p.pos + vec2(0.0, -p.size * 0.35), p.size * 3.2, with_alpha(p.color, 0.18 * a));
         }
-        ui::text_shadowed(&p.text, p.pos.x, p.pos.y, p.size, p.scale(), with_alpha(p.color, a));
+        // Kept on the screen when it belongs to a bubble at the side.
+        let half = ui::text_width(&p.text, p.size) / 2.0 + 6.0;
+        let x = p.pos.x.max(half).min(VW - half);
+        ui::text_shadowed(&p.text, x, p.pos.y, p.size, p.scale(), with_alpha(p.color, a));
     }
 
     draw_tip(g);
