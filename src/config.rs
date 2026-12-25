@@ -163,6 +163,21 @@ pub enum Step {
     Clocks,
 }
 
+impl Step {
+    /// What it brings, for the header.
+    pub fn name(self) -> &'static str {
+        match self {
+            Step::Color => "New colour",
+            Step::Faster => "Faster rows",
+            Step::Bombs => "Bombs",
+            Step::Stones => "Stones",
+            Step::Ice => "Ice",
+            Step::Chameleons => "Chameleons",
+            Step::Clocks => "Clocks",
+        }
+    }
+}
+
 // ----- Colours ---------------------------------------------------------------
 
 pub const OUTER_BG: Color = Color::new(0.04, 0.05, 0.09, 1.0);

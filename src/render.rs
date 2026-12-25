@@ -620,7 +620,12 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
 
     // Centre: level name and goal.
     let (label, goal) = match g.mode {
-        Mode::Endless => ("Endless".to_string(), String::new()),
+        Mode::Endless => {
+            // What changes next, as long as something still does.
+            let next = ENDLESS_STEPS.iter().find(|s| s.0 > g.score);
+            let text = next.map(|&(score, step)| format!("{} at {}", step.name(), ui::grouped(score)));
+            ("Endless".to_string(), text.unwrap_or_default())
+        }
         Mode::Relaxed => ("Relaxed".to_string(), String::new()),
         Mode::Rush => {
             let left = g.time_left.unwrap_or(0.0).ceil() as u32;
