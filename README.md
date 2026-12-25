@@ -1,6 +1,6 @@
 # MoBe Bubble Shooter
 
-A bubble shooter for Windows and Android with 60 levels in six worlds, a daily challenge and an endless mode, written in Rust with [macroquad](https://macroquad.rs).
+A bubble shooter for Windows and Android with 60 levels in six worlds, a daily challenge, an endless mode and a relaxed one, written in Rust with [macroquad](https://macroquad.rs).
 
 ![A level in MoBe Bubble Shooter](docs/screenshot.png)
 
@@ -56,12 +56,13 @@ Leaving the app for any reason pauses the game. If Android closes the app while 
 ## Modes
 
 - **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and new rows start to hold bombs after 4,000, stones after 5,000, ice after 10,000 and chameleons after 12,000. Clearing the board gives +1,000 and a fresh set of rows.
+- **Relaxed**: like Endless without the pressure. No new rows arrive and you can't lose; if the board gets too low, the lower part falls away.
 - **Levels**: 60 hand-made levels in six worlds (Basics, Stars, Ice and Fire, Pressure, Chameleons, Storm). Each world introduces a new idea and ends with a harder board. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one.
 - **Daily challenge**: one new board every day, the same for everyone, with a theme for each weekday. Beat it in as few shots as you can, and come back each day to build a streak. A new day starts at midnight UTC.
 
 **Records** on the menu shows your best results, lifetime totals and awards.
 
-An unfinished game is kept if you close the game: choose the same mode or level to carry on. Quitting Endless or the daily challenge to the menu keeps it too, while quitting a level gives it up.
+An unfinished game is kept if you close the game: choose the same mode or level to carry on. Quitting Endless, Relaxed or the daily challenge to the menu keeps it too, while quitting a level gives it up.
 
 ## Scoring
 
@@ -184,7 +185,7 @@ Tuning starts in `gfx.rs`: bloom threshold (`BRIGHT`), `bloom_amount`, vignette 
 - Android: the app's private storage, removed if you uninstall the app
 - macOS/Linux: `~/.local/share/bubble_shooter/save.txt`
 
-Delete it to reset progress. Unfinished games are in `endless.txt`, `level.txt` and `daily.txt` next to it.
+Delete it to reset progress. Unfinished games are in `endless.txt`, `relaxed.txt`, `level.txt` and `daily.txt` next to it.
 
 ### Linux note
 

@@ -17,6 +17,8 @@ use std::rc::Rc;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
     Endless,
+    /// Like Endless with nothing pushing: no new rows, and no way to lose.
+    Relaxed,
     Level(usize),
     /// The board of this day (days since 1970).
     Daily(u32),
@@ -178,7 +180,7 @@ pub fn dir_of(angle: f32) -> Vec2 {
 impl Game {
     pub fn new(mode: Mode) -> Self {
         let level = match mode {
-            Mode::Endless => None,
+            Mode::Endless | Mode::Relaxed => None,
             Mode::Level(i) => Some(Rc::new(levels::all()[i].clone())),
             Mode::Daily(day) => Some(Rc::new(daily::level(day))),
         };
@@ -233,6 +235,9 @@ impl Game {
                     }
                 }
                 game.colors = 4;
+                if mode == Mode::Relaxed {
+                    game.misses_per_row = 0;
+                }
             }
             Some(level) => {
                 game.grid = level.grid().unwrap_or_else(|e| panic!("level '{}' is malformed: {e}", level.name));
@@ -806,7 +811,7 @@ impl Game {
     /// Pushes the board down and fills a new top row.
     fn add_row(&mut self, audio: &Audio) {
         let palette_now: Vec<u8> = match self.mode {
-            Mode::Endless => (0..self.colors).collect(),
+            Mode::Endless | Mode::Relaxed => (0..self.colors).collect(),
             Mode::Level(_) | Mode::Daily(_) => {
                 let p = self.grid.colors_present();
                 if p.is_empty() { (0..MAX_COLORS as u8).collect() } else { p }
@@ -830,6 +835,21 @@ impl Game {
         audio.play(Sfx::Row);
     }
 
+    /// Relaxed: instead of losing, everything below the top few rows falls away.
+    fn make_room(&mut self, audio: &Audio) {
+        const KEEP: usize = 5;
+        let below: Vec<_> = self.grid.all_cells().filter(|&(r, c)| r >= KEEP && self.grid.cells[r][c].occupied()).collect();
+        for (i, (r, c)) in below.into_iter().enumerate() {
+            let p = self.grid.cell_pos(r, c) + self.fx.offset[r][c];
+            let look = self.grid.cells[r][c];
+            self.grid.cells[r][c] = Cell::Empty;
+            self.fx.clear_cell(r, c);
+            self.fx.fall(p, look, i as f32 * 0.02, None);
+        }
+        self.fx.callout("Room to breathe", WHITE, 38.0);
+        audio.play(Sfx::Drop);
+    }
+
     fn lose(&mut self, why: Loss, audio: &Audio) {
         self.status = Status::Lost;
         self.loss = Some(why);
@@ -839,7 +859,7 @@ impl Game {
 
     fn goal_met(&self) -> bool {
         match (self.mode, self.goal) {
-            (Mode::Endless, _) => false,
+            (Mode::Endless | Mode::Relaxed, _) => false,
             (_, Goal::Clear) => !self.grid.has_colors(),
             (_, Goal::Stars) => self.stars_left() == 0,
             // Clearing the whole board also counts, so a score level can't stall.
@@ -875,7 +895,7 @@ impl Game {
             self.win(audio);
             return;
         }
-        if self.mode == Mode::Endless && !self.grid.has_colors() {
+        if self.level.is_none() && !self.grid.has_colors() {
             self.score += CLEAR_BONUS;
             self.fx.callout(format!("Board clear! +{CLEAR_BONUS}"), ACCENT, 40.0);
             self.update_difficulty();
@@ -885,8 +905,12 @@ impl Game {
             audio.play(Sfx::Special);
         }
         if self.grid.reached_death_row() {
-            self.lose(Loss::OutOfRoom, audio);
-            return;
+            if self.mode == Mode::Relaxed {
+                self.make_room(audio);
+            } else {
+                self.lose(Loss::OutOfRoom, audio);
+                return;
+            }
         }
         if self.shots_left == Some(0) {
             self.lose(Loss::OutOfShots, audio);
@@ -999,6 +1023,29 @@ mod tests {
         assert_eq!((g.tally.popped, g.tally.dropped, g.tally.biggest, g.tally.streak), (3, 1, 4, 1));
         assert_eq!(g.streak, 1);
         assert_eq!(g.status, Status::Playing);
+    }
+
+    #[test]
+    fn relaxed_never_adds_rows_or_ends() {
+        let mut g = Game::new(Mode::Relaxed);
+        g.grid = Grid::empty();
+        for r in 0..DEATH_ROW {
+            g.grid.cells[r][3] = Cell::Color((r % 2) as u8);
+        }
+        // Stacked right across the line: the lower part falls instead.
+        g.land(g.grid.cell_pos(DEATH_ROW, 3), Ammo::Color(5), &Audio::silent());
+        assert_eq!(g.status, Status::Playing);
+        assert_eq!(g.grid.count(Cell::occupied), 5);
+        for _ in 0..20 {
+            g.land(g.grid.cell_pos(0, 9), Ammo::Color(5), &Audio::silent());
+        }
+        assert!(g.grid.count(Cell::occupied) <= 25 && g.status == Status::Playing);
+        // Clearing the board brings a new one.
+        g.grid = Grid::empty();
+        g.grid.cells[0][0] = Cell::Color(0);
+        g.grid.cells[0][1] = Cell::Color(0);
+        g.land(g.grid.cell_pos(0, 2), Ammo::Color(0), &Audio::silent());
+        assert!(g.grid.count(Cell::occupied) > 50);
     }
 
     #[test]

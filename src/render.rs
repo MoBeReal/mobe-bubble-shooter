@@ -255,6 +255,7 @@ fn sky_of(g: &Game) -> Color {
     match (g.mode, &g.level) {
         (Mode::Level(_), Some(level)) => world_sky(level.world),
         (Mode::Daily(_), _) => Color::new(0.2, 0.14, 0.23, 1.0), // plum
+        (Mode::Relaxed, _) => Color::new(0.1, 0.18, 0.24, 1.0),  // soft sea blue
         _ => SKY,
     }
 }
@@ -576,7 +577,9 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     let score = g.score.to_string();
     let sw = ui::text_width(&score, 30.0);
     ui::text_shadowed(&score, 14.0 + sw / 2.0, 32.0, 30.0, 1.0, WHITE);
-    ui::text(&format!("Best {}", best.max(g.score)), 15.0, 49.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
+    if g.mode != Mode::Relaxed {
+        ui::text(&format!("Best {}", best.max(g.score)), 15.0, 49.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
+    }
     if g.streak > 0 && g.status == Status::Playing {
         let pulse = 1.0 + 0.06 * (t * 7.0).sin();
         let txt = format!("x{}", g.next_multiplier());
@@ -586,6 +589,7 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     // Centre: level name and goal.
     let (label, goal) = match g.mode {
         Mode::Endless => ("Endless".to_string(), String::new()),
+        Mode::Relaxed => ("Relaxed".to_string(), String::new()),
         Mode::Level(_) | Mode::Daily(_) => {
             let name = match (&g.level, g.mode) {
                 (Some(l), Mode::Level(i)) => format!("{}  {}", levels::label(i), l.name),
@@ -899,6 +903,7 @@ fn pause_panel(input: &Input) -> Option<PauseAction> {
 pub struct Unfinished {
     /// The score of the Endless game.
     pub endless: Option<u32>,
+    pub relaxed: bool,
     pub level: Option<usize>,
     /// Today's daily challenge.
     pub daily: bool,
@@ -906,6 +911,7 @@ pub struct Unfinished {
 
 pub enum MenuAction {
     Endless,
+    Relaxed,
     Levels,
     Daily,
     Records,
@@ -953,14 +959,21 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
     let x = VW / 2.0 - w / 2.0;
     let sub = Color::new(1.0, 1.0, 1.0, 0.5);
     let mut action = None;
-    if ui::button(Rect::new(x, 282.0, w, 50.0), if waiting.endless.is_some() { "Continue Endless" } else { "Endless" }, 24.0, input, true) {
+    let half = (w - 10.0) / 2.0;
+    let right = x + half + 10.0;
+    if ui::button(Rect::new(x, 282.0, half, 50.0), "Endless", 22.0, input, true) {
         action = Some(MenuAction::Endless);
     }
-    let best = match waiting.endless {
-        Some(score) => format!("Score {score}  -  Best {}", save.endless_best),
-        None => format!("Best {}", save.endless_best),
+    if ui::button(Rect::new(right, 282.0, half, 50.0), "Relaxed", 22.0, input, true) {
+        action = Some(MenuAction::Relaxed);
+    }
+    let (endless, color) = match waiting.endless {
+        Some(score) => (format!("Continue: {score}"), with_alpha(ACCENT, 0.8)),
+        None => (format!("Best {}", save.endless_best), sub),
     };
-    ui::text_centered(&best, VW / 2.0, 349.0, 14.0, sub);
+    ui::text_centered(&endless, x + half / 2.0, 349.0, 14.0, color);
+    let (relaxed, color) = if waiting.relaxed { ("Continue", with_alpha(ACCENT, 0.8)) } else { ("No pressure", sub) };
+    ui::text_centered(relaxed, right + half / 2.0, 349.0, 14.0, color);
     if ui::button(Rect::new(x, 358.0, w, 50.0), "Levels", 24.0, input, true) {
         action = Some(MenuAction::Levels);
     }
@@ -986,11 +999,10 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
         note = format!("{}-day streak  -  {}", save.streak(today), if done { format!("next in {} h", daily::hours_left()) } else { "keep it going".into() });
     }
     ui::text_centered(&note, VW / 2.0, 501.0, 14.0, if done { with_alpha(ACCENT, 0.8) } else { sub });
-    let half = (w - 10.0) / 2.0;
     if ui::button(Rect::new(x, 524.0, half, 46.0), "Settings", 17.0, input, true) {
         action = Some(MenuAction::Settings);
     }
-    if ui::button(Rect::new(x + half + 10.0, 524.0, half, 46.0), "Records", 17.0, input, true) {
+    if ui::button(Rect::new(right, 524.0, half, 46.0), "Records", 17.0, input, true) {
         action = Some(MenuAction::Records);
     }
     // Phone apps don't have Quit: Back or Home leaves.
