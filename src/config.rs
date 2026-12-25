@@ -188,6 +188,11 @@ pub fn pause_button() -> Rect {
     Rect::new(VW - 66.0, shooter_pos().y + 36.0, 54.0, 48.0)
 }
 
+/// Relaxed: takes back the last shot. It sits where levels show their stars.
+pub fn undo_button() -> Rect {
+    Rect::new(12.0, shooter_pos().y - 12.0, 76.0, 42.0)
+}
+
 /// Bottom edge of the last safe row.
 pub fn death_line_y() -> f32 {
     TOP + R + (DEATH_ROW - 1) as f32 * ROW_H + R

@@ -381,7 +381,11 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
         ui::text_centered(what, VW / 2.0, VH - 10.0, 13.0, with_alpha(ACCENT, 0.85));
     } else {
         ui::text_centered(
-            "Click/Up shoot   Arrows/wheel aim   Space swap   Esc pause",
+            if g.mode == Mode::Relaxed {
+                "Click/Up shoot   Arrows/wheel aim   Space swap   Z undo   Esc pause"
+            } else {
+                "Click/Up shoot   Arrows/wheel aim   Space swap   Esc pause"
+            },
             VW / 2.0,
             VH - 10.0,
             12.0,
@@ -644,6 +648,12 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
                 draw_circle_lines(p.x, p.y, 4.5, 1.2, Color::new(1.0, 1.0, 1.0, 0.2));
             }
         }
+    }
+
+    if g.can_undo() {
+        let r = undo_button();
+        ui::rounded_rect(r, 12.0, Color::new(1.0, 1.0, 1.0, 0.09));
+        ui::text_centered("Undo", r.center().x, r.center().y + 6.0, 17.0, Color::new(1.0, 1.0, 1.0, 0.8));
     }
 
     // The stars a level would earn now, and the shots before one is lost.

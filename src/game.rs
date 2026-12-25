@@ -144,6 +144,8 @@ pub struct Game {
     last_mouse: Vec2,
     /// Endless: how many of `ENDLESS_STEPS` have been reached.
     steps: usize,
+    /// Relaxed: the game as it was before the last shot.
+    before_shot: Option<Box<Game>>,
 }
 
 /// What the finger took hold of when it touched down.
@@ -233,6 +235,7 @@ impl Game {
             warned: false,
             last_mouse: Vec2::ZERO,
             steps: 0,
+            before_shot: None,
         };
         match level {
             None => {
@@ -325,6 +328,32 @@ impl Game {
         ammo
     }
 
+    /// Remembers this moment, so that the shot about to be fired can be taken
+    /// back. Only in Relaxed, and only one shot deep.
+    fn remember(&mut self) {
+        if self.mode == Mode::Relaxed {
+            self.before_shot = None;
+            self.before_shot = Some(Box::new(self.clone()));
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.before_shot.is_some() && self.shot.is_none()
+    }
+
+    /// Goes back to before the last shot.
+    pub fn undo(&mut self) {
+        if let Some(before) = self.before_shot.take().filter(|_| self.shot.is_none()) {
+            let (time, angle, last_mouse) = (self.fx.time, self.angle, self.last_mouse);
+            *self = *before;
+            self.fx = Effects::new();
+            self.fx.time = time;
+            self.angle = angle;
+            self.last_mouse = last_mouse;
+            self.release_touch();
+        }
+    }
+
     pub fn swap(&mut self) {
         std::mem::swap(&mut self.current, &mut self.next);
     }
@@ -349,6 +378,7 @@ impl Game {
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn shoot_instant(&mut self, angle: f32, audio: &Audio) {
         self.angle = angle.clamp(MIN_ANGLE, PI - MIN_ANGLE);
+        self.remember();
         let ammo = self.take_ammo();
         if let Some(p) = self.trace(self.angle) {
             self.land(p, ammo, audio);
@@ -363,6 +393,13 @@ impl Game {
         }
         if self.status != Status::Playing {
             self.end_timer += dt;
+            return;
+        }
+
+        let undo_click = self.mode == Mode::Relaxed && input.left && input.over(undo_button());
+        if self.can_undo() && (undo_click || is_key_pressed(KeyCode::Z)) {
+            self.undo();
+            audio.play(Sfx::Click);
             return;
         }
 
@@ -427,12 +464,13 @@ impl Game {
         // A finger lifted just before the last bubble landed still shoots.
         self.fire_wait = if touch_fire { TOUCH_FIRE_WAIT } else { self.fire_wait - dt };
         if self.shot.is_none() {
-            let fire = (input.left && !touch_mode())
+            let fire = (input.left && !touch_mode() && !undo_click)
                 || self.fire_wait > 0.0
                 || is_key_pressed(KeyCode::Up)
                 || is_key_pressed(KeyCode::W)
                 || is_key_pressed(KeyCode::Enter);
             if fire {
+                self.remember();
                 let ammo = self.take_ammo();
                 self.shot = Some(Shot { pos: shooter_pos(), dir: self.aim_dir(), ammo, trail: Vec::new() });
                 self.fire_wait = 0.0;
@@ -489,7 +527,8 @@ impl Game {
         let now = self.fx.time;
         if f.pressed {
             self.aims.clear();
-            self.grab = if pause_button().contains(f.start) {
+            let undo = self.can_undo() && undo_button().contains(f.start);
+            self.grab = if undo || pause_button().contains(f.start) {
                 Grab::Nothing
             } else if f.start.distance(shooter_pos()) < 46.0 || f.start.distance(next_pos()) < 48.0 {
                 Grab::Bubbles
@@ -1337,6 +1376,27 @@ mod tests {
             let g = Game::new(Mode::Level(i));
             assert_eq!(g.status, Status::Playing);
         }
+    }
+
+    #[test]
+    fn a_shot_can_be_taken_back_in_relaxed_only() {
+        let look = |g: &Game| (g.grid.cells, g.current, g.next, g.score, g.shots, g.tally, g.dice.state());
+        let mut g = Game::with_dice(Mode::Relaxed, Dice::new(7));
+        assert!(!g.can_undo());
+        for i in 0..40 {
+            let before = look(&g);
+            g.shoot_instant(0.4 + i as f32 * 0.05, &Audio::silent());
+            let after = look(&g);
+            assert!(before != after && g.can_undo());
+            g.undo();
+            assert!(look(&g) == before && !g.can_undo(), "only one shot back");
+            // The same shot again goes the same way: undoing isn't a new roll of the dice.
+            g.shoot_instant(0.4 + i as f32 * 0.05, &Audio::silent());
+            assert!(look(&g) == after);
+        }
+        let mut g = Game::new(Mode::Endless);
+        g.shoot_instant(1.5, &Audio::silent());
+        assert!(!g.can_undo());
     }
 
     #[test]
