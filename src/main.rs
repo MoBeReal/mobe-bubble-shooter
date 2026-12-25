@@ -269,6 +269,8 @@ async fn main() {
     let mut audio = Audio::load(save.muted, save.music).await;
     apply_settings(&mut audio, &save);
     let mut settings_open = false;
+    // The level last lost, and how many times in a row.
+    let mut losses = (usize::MAX, 0);
     // 1 right after changing screens, falling to 0 as the new one fades in.
     let mut fade = 0.0;
     // Awards just earned, shown one after another, and how long the first has been up.
@@ -431,6 +433,9 @@ async fn main() {
                     resume::forget(Slot::of(game.mode));
                     save.totals.add(game.tally);
                     record(&mut save, game);
+                    if let (Mode::Level(i), Status::Lost) = (game.mode, game.status) {
+                        losses = (i, if losses.0 == i { losses.1 + 1 } else { 1 });
+                    }
                     let counts = game.mode == Mode::Endless || game.status == Status::Won;
                     *new_best = counts && game.score > *old_best;
                 }
@@ -469,9 +474,17 @@ async fn main() {
                     }
                 } else if game.status != Status::Playing {
                     if game.end_timer > END_SCREEN_DELAY {
-                        match render::end_overlay(game, *new_best, &input) {
+                        let can_skip = game.mode == Mode::Level(losses.0) && losses.1 >= LOSSES_TO_SKIP;
+                        match render::end_overlay(game, *new_best, can_skip, &input) {
                             Some(EndAction::Next) => {
                                 if let Mode::Level(i) = game.mode {
+                                    next = Some(play(Mode::Level(i + 1), &save));
+                                }
+                            }
+                            Some(EndAction::Skip) => {
+                                if let Mode::Level(i) = game.mode {
+                                    save.unlocked = save.unlocked.max(i + 2);
+                                    save.store();
                                     next = Some(play(Mode::Level(i + 1), &save));
                                 }
                             }

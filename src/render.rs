@@ -699,15 +699,18 @@ fn placed<T>(share: f32, input: &Input, content: impl FnOnce(&Input) -> T) -> T 
 
 pub enum EndAction {
     Next,
+    /// Go on without having beaten the level.
+    Skip,
     Retry,
     Menu,
 }
 
-pub fn end_overlay(g: &Game, new_best: bool, input: &Input) -> Option<EndAction> {
+/// `can_skip` offers the next level after a loss.
+pub fn end_overlay(g: &Game, new_best: bool, can_skip: bool, input: &Input) -> Option<EndAction> {
     let age = g.end_timer - END_SCREEN_DELAY;
     let fade = (age * 4.0).clamp(0.0, 1.0);
     dim(0.6 * fade);
-    placed(0.5, input, |input| end_panel(g, new_best, age, fade, input))
+    placed(0.5, input, |input| end_panel(g, new_best, can_skip, age, fade, input))
 }
 
 /// How close a lost level came.
@@ -720,7 +723,7 @@ fn left_to_do(g: &Game) -> String {
     format!("{n} {what}{} left", if n == 1 { "" } else { "s" })
 }
 
-fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
+fn end_panel(g: &Game, new_best: bool, can_skip: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
     let slide = (1.0 - fade).powi(3) * 40.0;
     let won = g.status == Status::Won;
     let rated = won && g.level.is_some();
@@ -781,16 +784,17 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
     } else if ui::button(b1, if won { "Play again" } else { "Try again" }, 22.0, input, true) || enter {
         return Some(EndAction::Retry);
     }
-    // After a win, Menu shares its row with another go at the level.
+    // Menu shares its row with another go after a win, or with Skip.
     let mut menu = b2;
-    if won_more {
+    let skip = can_skip && !won && !last_level;
+    if won_more || skip {
         menu.w = (b2.w - 10.0) / 2.0;
-        let replay = Rect::new(b2.x + menu.w + 10.0, b2.y, menu.w, b2.h);
-        if ui::button(replay, "Replay", 19.0, input, true) {
-            return Some(EndAction::Retry);
+        let other = Rect::new(b2.x + menu.w + 10.0, b2.y, menu.w, b2.h);
+        if ui::button(other, if skip { "Skip level" } else { "Replay" }, 19.0, input, true) {
+            return Some(if skip { EndAction::Skip } else { EndAction::Retry });
         }
     }
-    if ui::button(menu, "Menu", if won_more { 19.0 } else { 22.0 }, input, true) {
+    if ui::button(menu, "Menu", if won_more || skip { 19.0 } else { 22.0 }, input, true) {
         return Some(EndAction::Menu);
     }
     None
