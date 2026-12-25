@@ -29,6 +29,7 @@ Match three or more of the same colour to pop them. Anything left hanging falls 
 | Left / Right arrows (or A / D) | Turn the aim; hold Shift for fine control |
 | Left click, Up, W or Enter | Shoot |
 | Right click / Space | Swap current and next bubble |
+| Enter, on the pause and end screens | Resume, next level or try again |
 | Esc | Pause (frees the mouse); from the pause screen you can restart or quit to the menu |
 | M | Sound effects on/off |
 | N | Music on/off |
@@ -53,7 +54,7 @@ Leaving the app for any reason pauses the game. If Android closes the app while 
 
 ## Modes
 
-- **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and stones start appearing in new rows after 5,000. Clearing the board gives +1,000 and a fresh set of rows.
+- **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and new rows start to hold bombs after 4,000, stones after 5,000, ice after 10,000 and chameleons after 12,000. Clearing the board gives +1,000 and a fresh set of rows.
 - **Levels**: 50 hand-made levels in five worlds (Basics, Stars, Ice and Fire, Pressure, Chameleons). Each world introduces a new idea and ends with a harder board. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one.
 - **Daily challenge**: one new board every day, the same for everyone, with a theme for each weekday. Beat it in as few shots as you can, and come back each day to build a streak. A new day starts at midnight UTC.
 
@@ -73,7 +74,7 @@ An unfinished game is kept if you close the game: choose the same mode or level 
 
 Some levels add pressure:
 - **Shot limit**: lose if you run out of shots.
-- **Ceiling timer**: a new row drops every few seconds instead of after misses.
+- **Ceiling timer**: a new row drops every few seconds instead of after misses. The clock starts with your first shot.
 
 ## Board bubbles
 

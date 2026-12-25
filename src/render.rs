@@ -690,12 +690,14 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
 
     let b1 = Rect::new(VW / 2.0 - 120.0, y + 112.0, 240.0, 50.0);
     let b2 = Rect::new(VW / 2.0 - 120.0, y + 176.0, 240.0, 50.0);
+    // Not straight away, in case Enter was still being used to shoot.
+    let enter = age > 0.5 && is_key_pressed(KeyCode::Enter);
     let won_more = won && !last_level && matches!(g.mode, Mode::Level(_));
     if won_more {
-        if ui::button(b1, "Next level", 22.0, input, true) {
+        if ui::button(b1, "Next level", 22.0, input, true) || enter {
             return Some(EndAction::Next);
         }
-    } else if ui::button(b1, if won { "Play again" } else { "Try again" }, 22.0, input, true) {
+    } else if ui::button(b1, if won { "Play again" } else { "Try again" }, 22.0, input, true) || enter {
         return Some(EndAction::Retry);
     }
     if ui::button(b2, "Menu", 22.0, input, true) {
@@ -750,7 +752,7 @@ fn pause_panel(save: &SaveData, input: &Input) -> Option<PauseAction> {
     let b1 = Rect::new(VW / 2.0 - 110.0, 292.0, 220.0, 50.0);
     let b2 = Rect::new(VW / 2.0 - 110.0, 354.0, 220.0, 50.0);
     let b3 = Rect::new(VW / 2.0 - 110.0, 416.0, 220.0, 50.0);
-    if ui::button(b1, "Resume", 22.0, input, true) {
+    if ui::button(b1, "Resume", 22.0, input, true) || is_key_pressed(KeyCode::Enter) {
         return Some(PauseAction::Resume);
     }
     if ui::button(b2, "Restart", 22.0, input, true) {

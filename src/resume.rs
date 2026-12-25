@@ -153,6 +153,7 @@ fn from_text(text: &str) -> Option<Saved> {
     grid.turn_chameleons(false);
     game.grid = grid;
     game.update_difficulty();
+    game.fx.popups.clear(); // whatever it announced isn't news
     let playable = game.status == Status::Playing && game.grid.has_colors() && game.grid.floating().is_empty();
     playable.then_some(Saved { game, old_best: number("old_best")? })
 }

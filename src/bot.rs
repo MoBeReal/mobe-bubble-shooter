@@ -181,6 +181,26 @@ mod tests {
         }
     }
 
+    /// How long Endless lasts and how much it scores.
+    ///   cargo test --release endless_report -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn endless_report() {
+        std::thread::scope(|s| {
+            for (name, skill) in [("strong", STRONG), ("casual", CASUAL)] {
+                s.spawn(move || {
+                    let runs: Vec<RunResult> = (0..24).map(|k| play(Mode::Endless, 300 + k * 17, skill)).collect();
+                    let pick = |f: fn(&RunResult) -> u32| {
+                        let mut v: Vec<u32> = runs.iter().map(f).collect();
+                        v.sort();
+                        (v[v.len() / 4], v[v.len() / 2], v[v.len() * 3 / 4])
+                    };
+                    println!("{name}: shots (quartiles) {:?}  score {:?}", pick(|r| r.shots), pick(|r| r.score));
+                });
+            }
+        });
+    }
+
     /// How each weekday's daily challenge plays, to set the pars in daily.rs.
     ///   cargo test --release daily_report -- --ignored --nocapture
     #[test]

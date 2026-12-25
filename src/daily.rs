@@ -107,7 +107,7 @@ pub fn level(day: u32) -> Level {
 /// "25 Dec" for a number of days since 1970.
 fn date(day: u32) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let leap = |y: u32| (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let leap = |y: u32| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
     let (mut left, mut year) = (day, 1970);
     while left >= 365 + leap(year) as u32 {
         left -= 365 + leap(year) as u32;

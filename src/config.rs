@@ -122,6 +122,31 @@ pub const SPECIAL_THRESHOLD: usize = 8;
 /// Small chance that any dealt bubble is a special.
 pub const SPECIAL_CHANCE: f32 = 0.03;
 pub const CLEAR_BONUS: u32 = 1000;
+/// How Endless changes as the score climbs. Announced when it's reached.
+pub const ENDLESS_STEPS: [(u32, Step); 9] = [
+    (2_000, Step::Color),
+    (3_000, Step::Faster),
+    (4_000, Step::Bombs),
+    (5_000, Step::Stones),
+    (6_000, Step::Color),
+    (8_000, Step::Faster),
+    (10_000, Step::Ice),
+    (12_000, Step::Chameleons),
+    (15_000, Step::Faster),
+];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Step {
+    /// One more colour in new rows.
+    Color,
+    /// One miss fewer before a new row.
+    Faster,
+    /// These start turning up in new rows.
+    Bombs,
+    Stones,
+    Ice,
+    Chameleons,
+}
 
 // ----- Colours ---------------------------------------------------------------
 

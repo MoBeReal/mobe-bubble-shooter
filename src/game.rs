@@ -105,6 +105,8 @@ pub struct Game {
     fire_wait: f32,
     warned: bool,
     last_mouse: Vec2,
+    /// Endless: how many of `ENDLESS_STEPS` have been reached.
+    steps: usize,
 }
 
 /// What the finger took hold of when it touched down.
@@ -185,6 +187,7 @@ impl Game {
             fire_wait: 0.0,
             warned: false,
             last_mouse: Vec2::ZERO,
+            steps: 0,
         };
         match level {
             None => {
@@ -357,7 +360,10 @@ impl Game {
             }
         }
 
-        self.tick(dt, audio);
+        // The clock waits for the first shot, so there's time to look around.
+        if self.shots > 0 {
+            self.tick(dt, audio);
+        }
         if self.status != Status::Playing {
             return;
         }
@@ -757,15 +763,19 @@ impl Game {
                 if p.is_empty() { (0..MAX_COLORS as u8).collect() } else { p }
             }
         };
-        let stones = self.mode == Mode::Endless && self.score >= 5000;
+        let steps = self.steps_reached();
         let dice = &self.dice;
         self.grid.push_row(|| {
-            if stones && dice.chance(0.06) {
-                Cell::Stone
-            } else {
-                Cell::Color(palette_now[dice.roll(palette_now.len())])
+            let k = palette_now[dice.roll(palette_now.len())];
+            match dice.roll(100) {
+                0..=5 if steps.contains(&Step::Stones) => Cell::Stone,
+                6..=8 if steps.contains(&Step::Bombs) => Cell::Bomb,
+                9..=14 if steps.contains(&Step::Ice) => Cell::Ice(k),
+                15..=20 if steps.contains(&Step::Chameleons) => Cell::Chameleon(k, k),
+                _ => Cell::Color(k),
             }
         });
+        self.grid.turn_chameleons(false);
         self.fx.shift_down();
         self.fx.shake = 6.0;
         audio.play(Sfx::Row);
@@ -855,22 +865,33 @@ impl Game {
         }
     }
 
+    /// The changes that Endless has gone through so far (none in other modes).
+    fn steps_reached(&self) -> Vec<Step> {
+        let score = if self.mode == Mode::Endless { self.score } else { 0 };
+        ENDLESS_STEPS.iter().filter(|s| score >= s.0).map(|s| s.1).collect()
+    }
+
     /// Endless mode gets harder as the score climbs.
     pub fn update_difficulty(&mut self) {
         if self.mode != Mode::Endless {
             return;
         }
-        self.colors = match self.score {
-            0..=1999 => 4,
-            2000..=5999 => 5,
-            _ => 6,
-        };
-        self.misses_per_row = match self.score {
-            0..=2999 => 6,
-            3000..=7999 => 5,
-            8000..=14999 => 4,
-            _ => 3,
-        };
+        let steps = self.steps_reached();
+        let count = |step| steps.iter().filter(|&&s| s == step).count();
+        self.colors = (4 + count(Step::Color)).min(MAX_COLORS) as u8;
+        self.misses_per_row = 6 - count(Step::Faster) as u32;
+        if steps.len() > self.steps {
+            let text = match steps[steps.len() - 1] {
+                Step::Color => "A new colour!",
+                Step::Faster => "Rows come faster!",
+                Step::Bombs => "Bombs are coming!",
+                Step::Stones => "Stones are coming!",
+                Step::Ice => "Ice is coming!",
+                Step::Chameleons => "Chameleons are coming!",
+            };
+            self.fx.callout(text, WHITE, 38.0);
+        }
+        self.steps = steps.len();
     }
 }
 
@@ -889,6 +910,29 @@ mod tests {
         g.grid = Grid::empty();
         g.goal = goal;
         g
+    }
+
+    #[test]
+    fn endless_announces_each_step_once() {
+        let mut g = empty_game();
+        assert_eq!((g.colors, g.misses_per_row), (4, 6));
+        g.score = 2_100;
+        g.update_difficulty();
+        assert_eq!((g.colors, g.fx.popups.len()), (5, 1));
+        g.fx.popups.clear();
+        g.update_difficulty();
+        assert!(g.fx.popups.is_empty());
+        g.score = 50_000;
+        g.update_difficulty();
+        assert_eq!((g.colors, g.misses_per_row), (6, 3));
+        for _ in 0..12 {
+            g.add_row(&Audio::silent());
+        }
+        let kinds = [Cell::Stone, Cell::Bomb].map(|k| g.grid.count(|c| c == k));
+        let ice = g.grid.count(|c| matches!(c, Cell::Ice(_)));
+        let chameleons = g.grid.count(|c| matches!(c, Cell::Chameleon(..)));
+        assert!(kinds[0] + kinds[1] + ice + chameleons > 5);
+        assert!(g.grid.count(|c| matches!(c, Cell::Color(_))) > 80);
     }
 
     #[test]
