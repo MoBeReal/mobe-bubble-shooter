@@ -46,6 +46,17 @@ impl Input {
         r.contains(self.mouse) && r.contains(self.press)
     }
 
+    /// A finger that just finished a sideways swipe: -1 to the left, 1 to the
+    /// right, 0 for anything else.
+    pub fn swipe(&self) -> i32 {
+        let Some(f) = self.finger.filter(|f| f.released) else { return 0 };
+        let d = f.pos - f.start;
+        if d.x.abs() < 60.0 || d.x.abs() < d.y.abs() * 1.5 {
+            return 0;
+        }
+        d.x.signum() as i32
+    }
+
     /// The same input for content drawn `dy` lower.
     pub fn shifted(mut self, dy: f32) -> Self {
         self.mouse.y -= dy;
@@ -184,6 +195,18 @@ pub fn button(r: Rect, label: &str, size: f32, input: &Input, enabled: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_long_sideways_moves_are_swipes() {
+        let swipe = |x: f32, y: f32, released: bool| {
+            let start = vec2(200.0, 300.0);
+            let pos = start + vec2(x, y);
+            let finger = Some(Finger { pos, start, pressed: false, released, cancelled: false });
+            Input { mouse: pos, press: start, left: released, right: false, finger }.swipe()
+        };
+        assert_eq!((swipe(-120.0, 20.0, true), swipe(120.0, -20.0, true)), (-1, 1));
+        assert_eq!((swipe(30.0, 0.0, true), swipe(100.0, 100.0, true), swipe(120.0, 0.0, false)), (0, 0, 0));
+    }
 
     #[test]
     fn text_wraps_between_words_only() {

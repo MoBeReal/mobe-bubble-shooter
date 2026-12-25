@@ -45,6 +45,7 @@ While you're playing, the mouse cursor is kept inside the game window so the aim
 | Lift your finger | Shoot |
 | Slide down to the cannon, then lift | Cancel the shot |
 | Tap the next or loaded bubble | Swap them |
+| Swipe sideways on the level list | Next or previous world |
 | Pause button, or Back | Pause; Back again resumes |
 | Back on the main menu | Leave the game |
 

@@ -852,7 +852,7 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
         action = Some(MenuAction::Daily);
     }
     let mut note = if done {
-        format!("Done in {} shots  -  next in {} h", save.daily_shots, daily::hours_left())
+        format!("Done in {} shot{}  -  next in {} h", save.daily_shots, if save.daily_shots == 1 { "" } else { "s" }, daily::hours_left())
     } else {
         "One new board every day".to_string()
     };
@@ -991,10 +991,10 @@ fn level_page(save: &SaveData, waiting: &Unfinished, page: usize, input: &Input)
     if ui::button(Rect::new(VW / 2.0 - 90.0, y, 180.0, 48.0), "Back", 22.0, input, true) {
         action = Some(LevelAction::Back);
     }
-    if is_key_pressed(KeyCode::Left) && page > 0 {
+    if (is_key_pressed(KeyCode::Left) || input.swipe() > 0) && page > 0 {
         action = Some(LevelAction::Page(page - 1));
     }
-    if is_key_pressed(KeyCode::Right) && next_open {
+    if (is_key_pressed(KeyCode::Right) || input.swipe() < 0) && next_open {
         action = Some(LevelAction::Page(page + 1));
     }
     action
