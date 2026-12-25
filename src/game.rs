@@ -831,7 +831,7 @@ impl Game {
         self.stars_freed += stars;
 
         let at = impact + vec2(0.0, -10.0);
-        self.fx.popup(at, format!("+{points}"), WHITE, 26.0);
+        self.fx.popup(at, format!("+{}", crate::ui::grouped(points)), WHITE, 26.0);
         if stars > 0 {
             audio.play(Sfx::Star);
             let left = self.stars_left();

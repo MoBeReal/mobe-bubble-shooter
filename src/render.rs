@@ -578,11 +578,11 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     draw_line(0.0, TOP, VW, TOP, 1.5, Color::new(1.0, 1.0, 1.0, 0.1));
 
     // Left: score, best, combo.
-    let score = g.score.to_string();
+    let score = ui::grouped(g.score);
     let sw = ui::text_width(&score, 30.0);
     ui::text_shadowed(&score, 14.0 + sw / 2.0, 32.0, 30.0, 1.0, WHITE);
     if g.mode != Mode::Relaxed {
-        ui::text(&format!("Best {}", best.max(g.score)), 15.0, 49.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
+        ui::text(&format!("Best {}", ui::grouped(best.max(g.score))), 15.0, 49.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
     }
     if g.streak > 0 && g.status == Status::Playing {
         let pulse = 1.0 + 0.06 * (t * 7.0).sin();
@@ -603,7 +603,7 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
             let goal = match g.goal {
                 Goal::Clear => "Clear the board".to_string(),
                 Goal::Stars => format!("Free the stars  {} / {}", g.stars_freed, g.stars_total),
-                Goal::Score(n) => format!("Score {} / {}", g.score.min(n), n),
+                Goal::Score(n) => format!("Score {} / {}", ui::grouped(g.score.min(n)), ui::grouped(n)),
             };
             (name, goal)
         }
@@ -728,7 +728,7 @@ fn left_to_do(g: &Game) -> String {
     let (n, what) = match g.goal {
         Goal::Clear => (g.grid.colored(), "bubble"),
         Goal::Stars => (g.stars_left(), "star"),
-        Goal::Score(target) => return format!("{} points short", target.saturating_sub(g.score)),
+        Goal::Score(target) => return format!("{} points short", ui::grouped(target.saturating_sub(g.score))),
     };
     format!("{n} {what}{} left", if n == 1 { "" } else { "s" })
 }
@@ -764,7 +764,7 @@ fn end_panel(g: &Game, new_best: bool, can_skip: bool, age: f32, fade: f32, inpu
         draw_rating(vec2(VW / 2.0, y + 40.0), 17.0, shown, [s(0).max(1.0e-3), s(1).max(1.0e-3), s(2).max(1.0e-3)]);
         y += extra;
     }
-    ui::text_shadowed(&format!("Score {}", g.score), VW / 2.0, y + 50.0, 28.0, 1.0, WHITE);
+    ui::text_shadowed(&format!("Score {}", ui::grouped(g.score)), VW / 2.0, y + 50.0, 28.0, 1.0, WHITE);
     {
         let par = g.level.as_ref().map_or(0, |l| l.par);
         let s = if g.shots == 1 { "" } else { "s" };
@@ -982,8 +982,8 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
         action = Some(MenuAction::Relaxed);
     }
     let (endless, color) = match waiting.endless {
-        Some(score) => (format!("Continue: {score}"), with_alpha(ACCENT, 0.8)),
-        None => (format!("Best {}", save.endless_best), sub),
+        Some(score) => (format!("Continue: {}", ui::grouped(score)), with_alpha(ACCENT, 0.8)),
+        None => (format!("Best {}", ui::grouped(save.endless_best)), sub),
     };
     ui::text_centered(&endless, x + half / 2.0, 349.0, 14.0, color);
     let (relaxed, color) = if waiting.relaxed { ("Continue", with_alpha(ACCENT, 0.8)) } else { ("No pressure", sub) };
@@ -1044,7 +1044,7 @@ fn records_page(save: &SaveData, input: &Input) -> Option<RecordsAction> {
     let days = |n: u32| if n == 1 { "1 day".to_string() } else { format!("{n} days") };
     let t = save.totals;
     let best = [
-        ("Endless best", save.endless_best.to_string()),
+        ("Endless best", ui::grouped(save.endless_best)),
         ("Levels beaten", format!("{beaten} / {count}")),
         ("Stars", format!("{stars} / {}", count * 3)),
         ("Daily streak", days(save.streak(daily::today()))),
@@ -1053,10 +1053,10 @@ fn records_page(save: &SaveData, input: &Input) -> Option<RecordsAction> {
         ("Most hits in a row", t.streak.to_string()),
     ];
     let totals = [
-        ("Games", t.games.to_string()),
-        ("Shots", t.shots.to_string()),
-        ("Bubbles popped", t.popped.to_string()),
-        ("Bubbles dropped", t.dropped.to_string()),
+        ("Games", ui::grouped(t.games)),
+        ("Shots", ui::grouped(t.shots)),
+        ("Bubbles popped", ui::grouped(t.popped)),
+        ("Bubbles dropped", ui::grouped(t.dropped)),
     ];
 
     ui::text_shadowed("Records", VW / 2.0, 78.0, 38.0, 1.0, WHITE);

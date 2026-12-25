@@ -157,6 +157,19 @@ pub fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
     text_ex(s, x, y, size, 1.0, color);
 }
 
+/// 12345 as "12,345".
+pub fn grouped(n: u32) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(d);
+    }
+    out
+}
+
 pub fn text_width(s: &str, size: f32) -> f32 {
     let k = scale();
     with_font(|font| measure_text(s, font, (size * k).round().max(1.0) as u16, 1.0 / k).width)
@@ -272,6 +285,12 @@ pub fn button(r: Rect, label: &str, size: f32, input: &Input, enabled: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn big_numbers_are_grouped_in_threes() {
+        let all = [0, 999, 1000, 48_210, 1_234_567].map(grouped);
+        assert_eq!(all, ["0", "999", "1,000", "48,210", "1,234,567"]);
+    }
 
     #[test]
     fn only_long_sideways_moves_are_swipes() {
