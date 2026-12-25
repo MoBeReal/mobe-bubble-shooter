@@ -10,6 +10,7 @@
 #[cfg(test)]
 mod bot;
 mod audio;
+mod awards;
 mod config;
 mod daily;
 mod dice;
@@ -30,7 +31,7 @@ use audio::{Audio, Sfx};
 use config::*;
 use game::{Game, Mode, Status};
 use macroquad::prelude::*;
-use render::{EndAction, LevelAction, MenuAction, Setting, SettingsAction};
+use render::{EndAction, LevelAction, MenuAction, RecordsAction, Setting, SettingsAction};
 use resume::Slot;
 use save::SaveData;
 use ui::Input;
@@ -39,6 +40,7 @@ enum Screen {
     Menu,
     LevelSelect { page: usize },
     Records,
+    Awards,
     Play {
         game: Box<Game>,
         recorded: bool,
@@ -264,6 +266,10 @@ async fn main() {
     let mut settings_open = false;
     // 1 right after changing screens, falling to 0 as the new one fades in.
     let mut fade = 0.0;
+    // Awards just earned, shown one after another, and how long the first has been up.
+    let mut earned = awards::earned(&save);
+    let mut news: Vec<&'static awards::Award> = Vec::new();
+    let mut news_age = 0.0;
     let mut screen = Screen::Menu;
     let mut waiting = unfinished();
     let mut gfx = gfx::Gfx::new();
@@ -333,10 +339,22 @@ async fn main() {
                 Some(MenuAction::Quit) => return,
                 None => {}
             },
-            Screen::Records => {
-                if render::records(&save, &input) || esc {
+            Screen::Records => match render::records(&save, &input) {
+                Some(RecordsAction::Awards) => {
+                    audio.play(Sfx::Click);
+                    next = Some(Screen::Awards);
+                }
+                Some(RecordsAction::Back) => {
                     audio.play(Sfx::Click);
                     next = Some(Screen::Menu);
+                }
+                None if esc => next = Some(Screen::Menu),
+                None => {}
+            },
+            Screen::Awards => {
+                if render::awards(&save, &input) || esc {
+                    audio.play(Sfx::Click);
+                    next = Some(Screen::Records);
                 }
             }
             Screen::LevelSelect { page } => {
@@ -480,6 +498,22 @@ async fn main() {
         }
         cursor_locked = want_lock;
 
+        let now = awards::earned(&save);
+        if now != earned {
+            news.extend(awards::ALL.iter().enumerate().filter(|&(i, _)| now[i] && !earned[i]).map(|(_, a)| a));
+            earned = now;
+        }
+        if let Some(award) = news.first() {
+            if news_age == 0.0 {
+                audio.play(Sfx::Special);
+            }
+            news_age += dt;
+            render::award_banner(award, news_age / AWARD_TIME);
+            if news_age >= AWARD_TIME {
+                news.remove(0);
+                news_age = 0.0;
+            }
+        }
         if fade > 0.0 {
             render::fade_in(fade);
             fade -= dt / SCREEN_FADE;

@@ -59,7 +59,7 @@ Leaving the app for any reason pauses the game. If Android closes the app while 
 - **Levels**: 60 hand-made levels in six worlds (Basics, Stars, Ice and Fire, Pressure, Chameleons, Storm). Each world introduces a new idea and ends with a harder board. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one.
 - **Daily challenge**: one new board every day, the same for everyone, with a theme for each weekday. Beat it in as few shots as you can, and come back each day to build a streak. A new day starts at midnight UTC.
 
-**Records** on the menu shows your best results and lifetime totals.
+**Records** on the menu shows your best results, lifetime totals and awards.
 
 An unfinished game is kept if you close the game: choose the same mode or level to carry on. Quitting Endless or the daily challenge to the menu keeps it too, while quitting a level gives it up.
 
@@ -114,6 +114,7 @@ Clearing 8 or more bubbles with one shot earns a special as your next bubble. Th
 | `src/levels.rs` | Loads and checks `assets/levels.txt` (worlds, goals, limits, par) |
 | `src/daily.rs` | Builds each day's challenge from the date |
 | `src/dice.rs` | The random numbers behind the rules |
+| `src/awards.rs` | Awards and what earns them |
 | `src/bot.rs` | Automated test player and balance reports (test builds only) |
 | `src/save.rs` | Best scores, unlocked levels and the settings |
 | `src/resume.rs` | Unfinished games, kept so they can be continued |

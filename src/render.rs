@@ -1,6 +1,7 @@
 //! All drawing: background, board, bubbles, specials, cannon, effects, HUD and
 //! the menu screens. Post-processing (bloom, shockwave, vignette) is in gfx.rs.
 
+use crate::awards::{self, Award};
 use crate::config::*;
 use crate::daily;
 use crate::effects::Kind;
@@ -977,13 +978,18 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
     action
 }
 
-/// Best results and lifetime totals. Returns true when Back is pressed.
-pub fn records(save: &SaveData, input: &Input) -> bool {
+pub enum RecordsAction {
+    Awards,
+    Back,
+}
+
+/// Best results and lifetime totals.
+pub fn records(save: &SaveData, input: &Input) -> Option<RecordsAction> {
     draw_background(get_time() as f32);
     placed(0.4, input, |input| records_page(save, input))
 }
 
-fn records_page(save: &SaveData, input: &Input) -> bool {
+fn records_page(save: &SaveData, input: &Input) -> Option<RecordsAction> {
     let count = levels::all().len();
     let beaten = save.level_stars.iter().filter(|&&s| s > 0).count();
     let stars: u32 = save.level_stars.iter().map(|&s| s as u32).sum();
@@ -1017,7 +1023,56 @@ fn records_page(save: &SaveData, input: &Input) -> bool {
         }
         y += h + 16.0;
     }
-    ui::button(Rect::new(VW / 2.0 - 90.0, 626.0, 180.0, 48.0), "Back", 22.0, input, true)
+    let count = awards::earned(save).iter().filter(|&&e| e).count();
+    let label = format!("Awards {count} / {}", awards::ALL.len());
+    if ui::button(Rect::new(60.0, 626.0, 205.0, 48.0), &label, 20.0, input, true) {
+        return Some(RecordsAction::Awards);
+    }
+    ui::button(Rect::new(275.0, 626.0, 145.0, 48.0), "Back", 20.0, input, true).then_some(RecordsAction::Back)
+}
+
+/// Every award, with how far along the missing ones are. Returns true when
+/// Back is pressed.
+pub fn awards(save: &SaveData, input: &Input) -> bool {
+    draw_background(get_time() as f32);
+    placed(0.4, input, |input| awards_page(save, input))
+}
+
+fn awards_page(save: &SaveData, input: &Input) -> bool {
+    ui::text_shadowed("Awards", VW / 2.0, 72.0, 38.0, 1.0, WHITE);
+    let (w, h) = (212.0, 78.0);
+    for (i, award) in awards::ALL.iter().enumerate() {
+        let card = Rect::new(22.0 + (i % 2) as f32 * (w + 12.0), 98.0 + (i / 2) as f32 * (h + 9.0), w, h);
+        let done = award.earned(save);
+        ui::card(card, 14.0, if done { Color::new(0.24, 0.31, 0.52, 1.0) } else { Color::new(0.1, 0.12, 0.18, 0.9) });
+        draw_star(vec2(card.x + 26.0, card.y + 31.0), 14.0, if done { ACCENT } else { Color::new(1.0, 1.0, 1.0, 0.13) }, 0.0);
+        let x = card.x + 50.0;
+        ui::text(award.name, x, card.y + 26.0, 17.0, if done { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.7) });
+        ui::text(award.how, x, card.y + 44.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.55));
+        if !done {
+            let progress = award.progress(save);
+            let bar = Rect::new(x, card.y + 56.0, 72.0, 7.0);
+            ui::rounded_rect(bar, 3.5, Color::new(1.0, 1.0, 1.0, 0.12));
+            let k = progress as f32 / award.goal as f32;
+            if k > 0.04 {
+                ui::rounded_rect(Rect::new(bar.x, bar.y, bar.w * k, bar.h), 3.5, ACCENT);
+            }
+            ui::text(&format!("{progress} / {}", award.goal), bar.right() + 7.0, bar.y + 8.0, 11.0, Color::new(1.0, 1.0, 1.0, 0.5));
+        }
+    }
+    ui::button(Rect::new(VW / 2.0 - 90.0, 636.0, 180.0, 48.0), "Back", 22.0, input, true)
+}
+
+/// A banner that slides in from the top for a new award. `age` goes from 0 to 1.
+pub fn award_banner(award: &Award, age: f32) {
+    let shown = (age * 10.0).min((1.0 - age) * 10.0).clamp(0.0, 1.0);
+    let y = 8.0 - (1.0 - shown).powi(2) * 90.0;
+    let card = Rect::new(80.0, y, VW - 160.0, 66.0);
+    ui::card(card, 16.0, Color::new(0.24, 0.31, 0.52, 1.0));
+    gfx::glow(vec2(card.x + 38.0, y + 33.0), 34.0, with_alpha(ACCENT, 0.35));
+    draw_star(vec2(card.x + 38.0, y + 34.0), 18.0, ACCENT, 0.0);
+    ui::text(&format!("Award: {}", award.name), card.x + 70.0, y + 30.0, 18.0, WHITE);
+    ui::text(award.how, card.x + 70.0, y + 50.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.65));
 }
 
 pub enum LevelAction {

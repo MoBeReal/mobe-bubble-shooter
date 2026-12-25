@@ -63,7 +63,7 @@ pub fn write(path: &Path, text: &str) {
 }
 
 impl SaveData {
-    fn new(levels: usize) -> Self {
+    pub fn new(levels: usize) -> Self {
         SaveData {
             endless_best: 0,
             unlocked: 1,

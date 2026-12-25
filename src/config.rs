@@ -111,6 +111,7 @@ pub const VOLUME_STEPS: u8 = 5; // in the settings
 pub const MUSIC_PAUSED: f32 = 0.35; // share of that on the pause screen
 pub const TOUCH_FIRE_WAIT: f32 = 0.35; // how long a lifted shot waits for the last one to land
 pub const SCREEN_FADE: f32 = 0.22; // seconds for a new screen to fade in
+pub const AWARD_TIME: f32 = 3.5; // how long the banner for a new award stays
 pub const END_SCREEN_DELAY: f32 = 0.9; // let the last animations play first
 
 // ----- Rules -----------------------------------------------------------------
