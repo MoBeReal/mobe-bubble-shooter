@@ -531,7 +531,10 @@ async fn main() {
                 } else if game.status != Status::Playing {
                     if game.end_timer > END_SCREEN_DELAY {
                         let can_skip = game.mode == Mode::Level(losses.0) && losses.1 >= LOSSES_TO_SKIP;
-                        match render::end_overlay(game, *new_best, can_skip, copied, &input) {
+                        let short = matches!(game.mode, Mode::Endless | Mode::Rush)
+                            .then(|| old_best.saturating_sub(game.score))
+                            .filter(|&n| n > 0 && n <= game.score); // further off, it only discourages
+                        match render::end_overlay(game, *new_best, short, can_skip, copied, &input) {
                             Some(EndAction::Next) => {
                                 if let Mode::Level(i) = game.mode {
                                     next = Some(play(Mode::Level(i + 1), &save));

@@ -746,16 +746,17 @@ pub enum EndAction {
     Menu,
 }
 
+/// `short` is how many points an Endless or Rush game fell short of the best.
 /// `can_skip` offers the next level after a loss; `copied` is whether the
 /// result was just copied.
-pub fn end_overlay(g: &Game, new_best: bool, can_skip: bool, copied: bool, input: &Input) -> Option<EndAction> {
+pub fn end_overlay(g: &Game, new_best: bool, short: Option<u32>, can_skip: bool, copied: bool, input: &Input) -> Option<EndAction> {
     let age = g.end_timer - END_SCREEN_DELAY;
     let fade = (age * 4.0).clamp(0.0, 1.0);
     dim(0.6 * fade);
     if finished_world(g) && !calm() {
         bubble_rain(age);
     }
-    placed(0.5, input, |input| end_panel(g, new_best, can_skip, copied, age, fade, input))
+    placed(0.5, input, |input| end_panel(g, new_best, short, can_skip, copied, age, fade, input))
 }
 
 /// Just won the last level of a world.
@@ -789,7 +790,7 @@ fn left_to_do(g: &Game) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn end_panel(g: &Game, new_best: bool, can_skip: bool, copied: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
+fn end_panel(g: &Game, new_best: bool, short: Option<u32>, can_skip: bool, copied: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
     let slide = (1.0 - fade).powi(3) * 40.0;
     let won = g.status == Status::Won;
     let rated = won && g.level.is_some();
@@ -838,6 +839,10 @@ fn end_panel(g: &Game, new_best: bool, can_skip: bool, copied: bool, age: f32, f
         let shine = 0.8 + 0.2 * (g.end_timer * 6.0).sin();
         gfx::glow(vec2(VW / 2.0, y + 76.0), 70.0, with_alpha(ACCENT, 0.25));
         ui::text_shadowed("New best!", VW / 2.0, y + 83.0, 21.0, shine.max(0.9), ACCENT);
+    } else if let Some(n) = short {
+        let s = if n == 1 { "" } else { "s" };
+        let text = format!("{} point{s} short of your best", ui::grouped(n));
+        ui::text_centered(&text, VW / 2.0, y + 83.0, 17.0, ACCENT);
     }
 
     let b1 = Rect::new(VW / 2.0 - 120.0, y + 112.0, 240.0, 50.0);
