@@ -26,6 +26,47 @@ fn hash(i: u32, salt: u32) -> f32 {
     (h ^ (h >> 16)) as f32 / u32::MAX as f32
 }
 
+thread_local! {
+    static SYMBOLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Marks each colour with its own symbol, for players who can't tell all the
+/// colours apart.
+pub fn set_symbols(on: bool) {
+    SYMBOLS.with(|s| s.set(on));
+}
+
+/// The symbol of colour `k`: triangle, square, ring, diamond, cross, bars.
+/// Dark with a light edge, so it reads on every colour.
+fn draw_symbol(pos: Vec2, k: u8, r: f32, alpha: f32) {
+    if !SYMBOLS.with(|s| s.get()) {
+        return;
+    }
+    let light = Color::new(1.0, 1.0, 1.0, 0.55 * alpha);
+    let dark = Color::new(0.04, 0.05, 0.12, 0.88 * alpha);
+    for (grow, color) in [(r * 0.09, light), (0.0, dark)] {
+        let bar = |x: f32, y: f32, w: f32, h: f32| {
+            let (w, h) = (w * r + 2.0 * grow, h * r + 2.0 * grow);
+            draw_rectangle(pos.x + x * r - w / 2.0, pos.y + y * r - h / 2.0, w, h, color);
+        };
+        match k {
+            0 => draw_poly(pos.x, pos.y + r * 0.08, 3, r * 0.52 + grow * 1.7, -90.0, color),
+            1 => bar(0.0, 0.0, 0.7, 0.7),
+            2 => draw_circle_lines(pos.x, pos.y, r * 0.33 - grow, r * 0.19 + 2.0 * grow, color),
+            3 => draw_poly(pos.x, pos.y, 4, r * 0.52 + grow * 1.4, 0.0, color),
+            4 => {
+                bar(0.0, 0.0, 0.92, 0.24);
+                bar(0.0, -0.29, 0.24, 0.34);
+                bar(0.0, 0.29, 0.24, 0.34);
+            }
+            _ => {
+                bar(0.0, -0.25, 0.8, 0.22);
+                bar(0.0, 0.25, 0.8, 0.22);
+            }
+        }
+    }
+}
+
 // ----- Bubbles -------------------------------------------------------------------
 
 pub fn draw_bubble(pos: Vec2, color: Color, r: f32, alpha: f32) {
@@ -46,9 +87,15 @@ fn draw_stone(pos: Vec2, r: f32, alpha: f32) {
 pub fn draw_cell(pos: Vec2, cell: Cell, r: f32, alpha: f32) {
     let t = get_time() as f32;
     match cell {
-        Cell::Color(k) => draw_bubble(pos, palette(k), r, alpha),
+        Cell::Color(k) => {
+            draw_bubble(pos, palette(k), r, alpha);
+            draw_symbol(pos, k, r, alpha);
+        }
         Cell::Stone => draw_stone(pos, r, alpha),
-        Cell::Ice(k) => draw_ice(pos, palette(k), r, alpha),
+        Cell::Ice(k) => {
+            draw_ice(pos, palette(k), r, alpha);
+            draw_symbol(pos, k, r * 0.8, alpha);
+        }
         Cell::Star => {
             let pulse = 0.5 + 0.5 * (t * 3.0 + pos.x * 0.05).sin();
             gfx::glow(pos, r * 2.0, Color::new(1.0, 0.85, 0.35, (0.25 + 0.2 * pulse) * alpha));
@@ -111,7 +158,10 @@ pub fn draw_rating(c: Vec2, size: f32, earned: u8, scale: [f32; 3]) {
 
 fn draw_cell_squash(pos: Vec2, cell: Cell, r: f32, alpha: f32, squash: Vec2) {
     match cell {
-        Cell::Color(k) => gfx::ball(pos, r - 0.5, palette(k), alpha, squash),
+        Cell::Color(k) => {
+            gfx::ball(pos, r - 0.5, palette(k), alpha, squash);
+            draw_symbol(pos, k, r, alpha);
+        }
         other => draw_cell(pos, other, r, alpha),
     }
 }
@@ -126,7 +176,7 @@ pub fn ammo_color(a: Ammo) -> Color {
 
 pub fn draw_ammo(pos: Vec2, a: Ammo, r: f32, time: f32) {
     match a {
-        Ammo::Color(k) => draw_bubble(pos, palette(k), r, 1.0),
+        Ammo::Color(k) => draw_cell(pos, Cell::Color(k), r, 1.0),
         Ammo::Bomb => {
             gfx::ball(pos, r - 0.5, Color::new(0.25, 0.25, 0.3, 1.0), 1.0, Vec2::ONE);
             let base = pos + vec2(r * 0.3, -r * 0.72);
@@ -146,6 +196,7 @@ pub fn draw_ammo(pos: Vec2, a: Ammo, r: f32, time: f32) {
             let pulse = 0.55 + 0.08 * (time * 6.0).sin();
             draw_circle_lines(pos.x, pos.y, r * pulse, r * 0.14, WHITE);
             draw_circle(pos.x, pos.y, r * 0.17, WHITE);
+            draw_symbol(pos, k, r * 0.8, 1.0);
         }
     }
 }
@@ -608,18 +659,32 @@ pub enum PauseAction {
     Resume,
     Restart,
     Menu,
-    Sound,
-    Music,
+    Switch(Switch),
 }
 
-/// The Music and Sound switches, side by side. Returns (music, sound) clicks.
-fn sound_switches(save: &SaveData, y: f32, w: f32, input: &Input) -> (bool, bool) {
+/// A setting that both the menu and the pause screen can switch.
+#[derive(Clone, Copy)]
+pub enum Switch {
+    Music,
+    Sound,
+    Symbols,
+}
+
+/// The Music and Sound switches side by side, and Symbols below them (102 high).
+fn switches(save: &SaveData, y: f32, w: f32, input: &Input) -> Option<Switch> {
     let on = |b: bool| if b { "On" } else { "Off" };
     let half = (w - 10.0) / 2.0;
     let x = (VW - w) / 2.0;
     let music = ui::button(Rect::new(x, y, half, 46.0), &format!("Music: {}", on(save.music)), 17.0, input, true);
     let sound = ui::button(Rect::new(x + half + 10.0, y, half, 46.0), &format!("Sound: {}", on(!save.muted)), 17.0, input, true);
-    (music, sound)
+    let label = format!("Colour symbols: {}", on(save.symbols));
+    let symbols = ui::button(Rect::new(x, y + 56.0, w, 46.0), &label, 17.0, input, true);
+    match (music, sound, symbols) {
+        (true, _, _) => Some(Switch::Music),
+        (_, true, _) => Some(Switch::Sound),
+        (_, _, true) => Some(Switch::Symbols),
+        _ => None,
+    }
 }
 
 pub fn pause_overlay(save: &SaveData, input: &Input) -> Option<PauseAction> {
@@ -628,14 +693,14 @@ pub fn pause_overlay(save: &SaveData, input: &Input) -> Option<PauseAction> {
 }
 
 fn pause_panel(save: &SaveData, input: &Input) -> Option<PauseAction> {
-    let panel = Rect::new(70.0, 230.0, VW - 140.0, 370.0);
+    let panel = Rect::new(70.0, 184.0, VW - 140.0, 422.0);
     ui::card(panel, 18.0, PANEL);
-    ui::text_shadowed("Paused", VW / 2.0, 285.0, 38.0, 1.0, WHITE);
+    ui::text_shadowed("Paused", VW / 2.0, 239.0, 38.0, 1.0, WHITE);
     let how = if touch_mode() { "Your game is waiting for you." } else { "Mouse released. Esc or Resume to continue." };
-    ui::text_centered(how, VW / 2.0, 314.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.55));
-    let b1 = Rect::new(VW / 2.0 - 110.0, 338.0, 220.0, 50.0);
-    let b2 = Rect::new(VW / 2.0 - 110.0, 400.0, 220.0, 50.0);
-    let b3 = Rect::new(VW / 2.0 - 110.0, 462.0, 220.0, 50.0);
+    ui::text_centered(how, VW / 2.0, 268.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.55));
+    let b1 = Rect::new(VW / 2.0 - 110.0, 292.0, 220.0, 50.0);
+    let b2 = Rect::new(VW / 2.0 - 110.0, 354.0, 220.0, 50.0);
+    let b3 = Rect::new(VW / 2.0 - 110.0, 416.0, 220.0, 50.0);
     if ui::button(b1, "Resume", 22.0, input, true) {
         return Some(PauseAction::Resume);
     }
@@ -645,12 +710,7 @@ fn pause_panel(save: &SaveData, input: &Input) -> Option<PauseAction> {
     if ui::button(b3, "Quit to menu", 22.0, input, true) {
         return Some(PauseAction::Menu);
     }
-    match sound_switches(save, 530.0, 260.0, input) {
-        (true, _) => return Some(PauseAction::Music),
-        (_, true) => return Some(PauseAction::Sound),
-        _ => {}
-    }
-    None
+    switches(save, 484.0, 260.0, input).map(PauseAction::Switch)
 }
 
 // ----- Menus ---------------------------------------------------------------------
@@ -665,8 +725,7 @@ pub struct Unfinished {
 pub enum MenuAction {
     Endless,
     Levels,
-    Sound,
-    Music,
+    Switch(Switch),
     Quit,
 }
 
@@ -693,7 +752,7 @@ pub fn menu(save: &SaveData, waiting: &Unfinished, input: &Input) -> Option<Menu
     for r in 0..rows {
         for c in 0..len(r) {
             let k = ((r * 5 + c * 3 + c / 4) % MAX_COLORS) as u8;
-            draw_bubble(pos(r, c), palette(k), R, if r + 1 == rows { 0.55 } else { 1.0 });
+            draw_cell(pos(r, c), Cell::Color(k), R, if r + 1 == rows { 0.55 } else { 1.0 });
         }
     }
 
@@ -729,13 +788,11 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
         14.0,
         sub,
     );
-    match sound_switches(save, 494.0, w, input) {
-        (true, _) => action = Some(MenuAction::Music),
-        (_, true) => action = Some(MenuAction::Sound),
-        _ => {}
+    if let Some(s) = switches(save, 494.0, w, input) {
+        action = Some(MenuAction::Switch(s));
     }
     // Phone apps don't have Quit: Back or Home leaves.
-    if !touch_mode() && ui::button(Rect::new(x, 556.0, w, 46.0), "Quit", 20.0, input, true) {
+    if !touch_mode() && ui::button(Rect::new(x, 612.0, w, 46.0), "Quit", 20.0, input, true) {
         action = Some(MenuAction::Quit);
     }
     action

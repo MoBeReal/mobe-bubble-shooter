@@ -14,6 +14,8 @@ pub struct SaveData {
     pub level_stars: Vec<u8>,
     pub muted: bool,
     pub music: bool,
+    /// Draw a symbol on each colour.
+    pub symbols: bool,
 }
 
 /// Where the game keeps its files.
@@ -51,6 +53,7 @@ impl SaveData {
             level_stars: vec![0; levels],
             muted: false,
             music: true,
+            symbols: false,
         };
         if let Ok(text) = std::fs::read_to_string(save_path()) {
             for line in text.lines() {
@@ -65,6 +68,7 @@ impl SaveData {
                         s.music = !s.muted;
                     }
                     "music" => s.music = value.trim() == "1",
+                    "symbols" => s.symbols = value.trim() == "1",
                     "level_stars" => {
                         for (i, v) in value.split(',').enumerate().take(levels) {
                             s.level_stars[i] = v.trim().parse::<u8>().unwrap_or(0).min(3);
@@ -87,13 +91,14 @@ impl SaveData {
         let bests: Vec<String> = self.level_best.iter().map(|b| b.to_string()).collect();
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
         let text = format!(
-            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\nmuted={}\nmusic={}\n",
+            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\nmuted={}\nmusic={}\nsymbols={}\n",
             self.endless_best,
             self.unlocked,
             bests.join(","),
             stars.join(","),
             self.muted as u8,
-            self.music as u8
+            self.music as u8,
+            self.symbols as u8
         );
         write(&save_path(), &text);
     }

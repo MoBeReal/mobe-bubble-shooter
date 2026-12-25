@@ -28,7 +28,7 @@ use audio::{Audio, Sfx};
 use config::*;
 use game::{Game, Mode, Status};
 use macroquad::prelude::*;
-use render::{EndAction, LevelAction, MenuAction};
+use render::{EndAction, LevelAction, MenuAction, Switch};
 use resume::Slot;
 use save::SaveData;
 use ui::Input;
@@ -113,6 +113,19 @@ fn toggle_music(audio: &mut Audio, save: &mut SaveData) {
     audio.music_on = !audio.music_on;
     save.music = audio.music_on;
     save.store();
+}
+
+fn flip(switch: Switch, audio: &mut Audio, save: &mut SaveData) {
+    match switch {
+        Switch::Music => toggle_music(audio, save),
+        Switch::Sound => toggle_sound(audio, save),
+        Switch::Symbols => {
+            save.symbols = !save.symbols;
+            render::set_symbols(save.symbols);
+            save.store();
+        }
+    }
+    audio.play(Sfx::Click);
 }
 
 /// Stores a game's results so far.
@@ -206,6 +219,7 @@ async fn main() {
     macroquad::rand::srand(macroquad::miniquad::date::now() as u64);
     let mut save = SaveData::load(levels::all().len());
     let mut audio = Audio::load(save.muted, save.music).await;
+    render::set_symbols(save.symbols);
     let mut screen = Screen::Menu;
     let mut waiting = unfinished();
     let mut gfx = gfx::Gfx::new();
@@ -256,14 +270,7 @@ async fn main() {
                     audio.play(Sfx::Click);
                     next = Some(level_select_for(&save, waiting.level));
                 }
-                Some(MenuAction::Sound) => {
-                    toggle_sound(&mut audio, &mut save);
-                    audio.play(Sfx::Click);
-                }
-                Some(MenuAction::Music) => {
-                    toggle_music(&mut audio, &mut save);
-                    audio.play(Sfx::Click);
-                }
+                Some(MenuAction::Switch(s)) => flip(s, &mut audio, &mut save),
                 Some(MenuAction::Quit) => return,
                 None => {}
             },
@@ -338,14 +345,7 @@ async fn main() {
                             resume::forget(Slot::of(game.mode));
                             next = Some(play(game.mode, &save));
                         }
-                        Some(render::PauseAction::Sound) => {
-                            toggle_sound(&mut audio, &mut save);
-                            audio.play(Sfx::Click);
-                        }
-                        Some(render::PauseAction::Music) => {
-                            toggle_music(&mut audio, &mut save);
-                            audio.play(Sfx::Click);
-                        }
+                        Some(render::PauseAction::Switch(s)) => flip(s, &mut audio, &mut save),
                         Some(render::PauseAction::Menu) => {
                             record(&mut save, game);
                             // An Endless run waits for you; leaving a level gives it up.

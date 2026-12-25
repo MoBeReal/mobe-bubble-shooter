@@ -49,6 +49,8 @@ While you're playing, the mouse cursor is kept inside the game window so the aim
 
 Leaving the app for any reason pauses the game. If Android closes the app while it's in the background, your game is still there next time.
 
+**Colour symbols**, on the menu and the pause screen, marks each colour with its own shape, for anyone who finds some of the colours hard to tell apart.
+
 ## Modes
 
 - **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and stones start appearing in new rows after 5,000. Clearing the board gives +1,000 and a fresh set of rows.
@@ -104,7 +106,7 @@ Clearing 8 or more bubbles with one shot earns a special as your next bubble. Th
 | `src/music.rs` | The background music, composed and synthesized in code |
 | `src/levels.rs` | Loads and checks `assets/levels.txt` (worlds, goals, limits, par) |
 | `src/bot.rs` | Automated test player and balance reports (test builds only) |
-| `src/save.rs` | Best scores, unlocked levels and the sound and music settings |
+| `src/save.rs` | Best scores, unlocked levels and the settings |
 | `src/resume.rs` | Unfinished games, kept so they can be continued |
 | `src/ui.rs` | Crisp text at any window size, buttons, input |
 
