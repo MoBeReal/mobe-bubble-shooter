@@ -33,12 +33,12 @@ pub enum Status {
     Lost,
 }
 
-/// Why a game was lost, for the end screen.
+/// What ran out when a game was lost, for the end screen.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Loss {
-    OutOfRoom,
-    OutOfShots,
-    OutOfTime,
+    Room,
+    Shots,
+    Time,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -584,7 +584,7 @@ impl Game {
             }
             // A shot already in the air still counts.
             if *left == 0.0 && self.shot.is_none() {
-                self.lose(Loss::OutOfTime, audio);
+                self.lose(Loss::Time, audio);
             }
         }
         if self.drop_every <= 0.0 || self.status != Status::Playing {
@@ -595,7 +595,7 @@ impl Game {
             self.drop_clock = 0.0;
             self.add_row(audio);
             if self.grid.reached_death_row() {
-                self.lose(Loss::OutOfRoom, audio);
+                self.lose(Loss::Room, audio);
             }
         }
     }
@@ -981,12 +981,12 @@ impl Game {
             if self.mode == Mode::Relaxed {
                 self.make_room(audio);
             } else {
-                self.lose(Loss::OutOfRoom, audio);
+                self.lose(Loss::Room, audio);
                 return;
             }
         }
         if self.shots_left == Some(0) {
-            self.lose(Loss::OutOfShots, audio);
+            self.lose(Loss::Shots, audio);
             return;
         }
         self.update_difficulty();
@@ -1324,7 +1324,7 @@ mod tests {
         let angle = PI / 2.0;
         g.shoot_instant(angle, &Audio::silent());
         assert_eq!(g.status, Status::Lost);
-        assert_eq!(g.loss, Some(Loss::OutOfShots));
+        assert_eq!(g.loss, Some(Loss::Shots));
     }
 
     #[test]
@@ -1430,7 +1430,7 @@ mod tests {
         assert_eq!((g.status, g.time_left), (Status::Playing, Some(0.0)));
         g.shot = None;
         g.tick(0.1, &Audio::silent());
-        assert_eq!((g.status, g.loss), (Status::Lost, Some(Loss::OutOfTime)));
+        assert_eq!((g.status, g.loss), (Status::Lost, Some(Loss::Time)));
     }
 
     #[test]

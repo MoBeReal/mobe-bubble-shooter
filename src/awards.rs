@@ -35,7 +35,7 @@ fn worlds_beaten(save: &SaveData) -> u32 {
     levels::worlds().iter().filter(done).count() as u32
 }
 
-pub const ALL: [Award; 12] = [
+pub const ALL: [Award; 14] = [
     Award { name: "First steps", how: "Beat 5 levels", goal: 5, progress: beaten },
     Award { name: "Traveller", how: "Beat 3 whole worlds", goal: 3, progress: worlds_beaten },
     Award { name: "Globetrotter", how: "Beat all 7 worlds", goal: 7, progress: worlds_beaten },
@@ -45,6 +45,8 @@ pub const ALL: [Award; 12] = [
     Award { name: "Landslide", how: "Clear 30 with one shot", goal: 30, progress: |s| s.totals.biggest },
     Award { name: "Long hauler", how: "10,000 in Endless", goal: 10_000, progress: |s| s.endless_best },
     Award { name: "Unstoppable", how: "30,000 in Endless", goal: 30_000, progress: |s| s.endless_best },
+    Award { name: "Quick hands", how: "8,000 in Rush", goal: 8_000, progress: |s| s.rush_best },
+    Award { name: "Lightspeed", how: "16,000 in Rush", goal: 16_000, progress: |s| s.rush_best },
     Award { name: "Regular", how: "3 dailies in a row", goal: 3, progress: |s| s.longest_streak },
     Award { name: "Devoted", how: "14 dailies in a row", goal: 14, progress: |s| s.longest_streak },
     Award { name: "Bubble wrap", how: "Pop 5,000 bubbles", goal: 5_000, progress: |s| s.totals.popped },
