@@ -979,7 +979,10 @@ pub fn menu(save: &SaveData, waiting: &Unfinished, input: &Input) -> Option<Menu
     // A bobbing bubble ceiling for decoration, starting above the top edge on
     // a phone so it also fills in behind the status bar.
     let up = if layout().view.y < 0.0 { 2.0 * ROW_H } else { 0.0 };
-    let rows = if up > 0.0 { 7 } else { 4usize };
+    // As many rows as fit above the title, which moves down on a tall phone.
+    let title_top = 184.0 + (layout().bottom - VH).max(0.0) * 0.4;
+    let fit = ((title_top - 24.0 + up - 2.0 * R) / ROW_H).floor() as usize + 1;
+    let rows = fit.min(if up > 0.0 { 7 } else { 4 });
     let pos = |r: usize, c: usize| {
         vec2(
             R + c as f32 * 2.0 * R + if r % 2 == 1 { R } else { 0.0 },
