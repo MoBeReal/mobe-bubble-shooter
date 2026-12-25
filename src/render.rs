@@ -29,12 +29,22 @@ fn hash(i: u32, salt: u32) -> f32 {
 
 thread_local! {
     static SYMBOLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static CALM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Marks each colour with its own symbol, for players who can't tell all the
 /// colours apart.
 pub fn set_symbols(on: bool) {
     SYMBOLS.with(|s| s.set(on));
+}
+
+/// Leaves out shaking, flashing and bending of the screen.
+pub fn set_calm(on: bool) {
+    CALM.with(|c| c.set(on));
+}
+
+fn calm() -> bool {
+    CALM.with(|c| c.get())
 }
 
 /// The symbol of colour `k`: triangle, square, ring, diamond, cross, bars.
@@ -246,7 +256,7 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
     let t = g.fx.time;
     draw_background(t);
     let warn = g.warning();
-    let shake = g.fx.board_offset(warn);
+    let shake = if calm() { Vec2::ZERO } else { g.fx.board_offset(warn) };
 
     // How close the stack is to the line (0 = safe, 1 = one row away).
     let lowest = g
@@ -354,6 +364,9 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
         );
     }
 
+    if calm() {
+        return PostFx { danger, ..Default::default() };
+    }
     PostFx {
         shock_pos: g.fx.shock_pos,
         shock_t: g.fx.shock_t,
@@ -434,7 +447,7 @@ fn draw_particles(g: &Game, shake: Vec2) {
             }
             Kind::Bolt => {
                 // Redrawn with new corners a few times, so it flickers.
-                let frame = (k * 5.0) as u32 + p.rot as u32 * 8;
+                let frame = if calm() { 0 } else { (k * 5.0) as u32 } + p.rot as u32 * 8;
                 let y = |i: u32| p.pos.y + if i % 12 == 0 { 0.0 } else { (hash(i, frame) - 0.5) * 26.0 };
                 for (width, a) in [(9.0, 0.25), (3.5, 0.95)] {
                     for i in 0..12u32 {
@@ -633,6 +646,11 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     }
 }
 
+/// Covers a new screen while it fades in: `left` goes from 1 to 0.
+pub fn fade_in(left: f32) {
+    dim(left.clamp(0.0, 1.0));
+}
+
 fn dim(alpha: f32) {
     let v = layout().view;
     draw_rectangle(v.x, v.y, v.w, v.h, Color::new(0.01, 0.015, 0.04, alpha));
@@ -754,42 +772,82 @@ pub enum PauseAction {
     Resume,
     Restart,
     Menu,
-    Switch(Switch),
+    Settings,
 }
 
-/// A setting that both the menu and the pause screen can switch.
 #[derive(Clone, Copy)]
-pub enum Switch {
-    Music,
-    Sound,
+pub enum Setting {
+    Music { louder: bool },
+    Sound { louder: bool },
     Symbols,
+    Calm,
 }
 
-/// The Music and Sound switches side by side, and Symbols below them (102 high),
-/// `symbols_w` wide.
-fn switches(save: &SaveData, y: f32, w: f32, symbols_w: f32, input: &Input) -> Option<Switch> {
-    let on = |b: bool| if b { "On" } else { "Off" };
-    let half = (w - 10.0) / 2.0;
-    let x = (VW - w) / 2.0;
-    let music = ui::button(Rect::new(x, y, half, 46.0), &format!("Music: {}", on(save.music)), 17.0, input, true);
-    let sound = ui::button(Rect::new(x + half + 10.0, y, half, 46.0), &format!("Sound: {}", on(!save.muted)), 17.0, input, true);
-    let label = format!("{}: {}", if symbols_w < w { "Symbols" } else { "Colour symbols" }, on(save.symbols));
-    let symbols = ui::button(Rect::new(x, y + 56.0, symbols_w, 46.0), &label, 17.0, input, true);
-    match (music, sound, symbols) {
-        (true, _, _) => Some(Switch::Music),
-        (_, true, _) => Some(Switch::Sound),
-        (_, _, true) => Some(Switch::Symbols),
-        _ => None,
-    }
+pub enum SettingsAction {
+    Change(Setting),
+    Close,
 }
 
-pub fn pause_overlay(save: &SaveData, input: &Input) -> Option<PauseAction> {
+/// The settings, on a card over the menu or the pause screen.
+pub fn settings_overlay(save: &SaveData, input: &Input) -> Option<SettingsAction> {
     dim(0.6);
-    placed(0.5, input, |input| pause_panel(save, input))
+    placed(0.5, input, |input| settings_panel(save, input))
 }
 
-fn pause_panel(save: &SaveData, input: &Input) -> Option<PauseAction> {
-    let panel = Rect::new(70.0, 184.0, VW - 140.0, 422.0);
+fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
+    let panel = Rect::new(50.0, 170.0, VW - 100.0, 400.0);
+    ui::card(panel, 18.0, PANEL);
+    ui::text_shadowed("Settings", VW / 2.0, 226.0, 36.0, 1.0, WHITE);
+    let (left, right) = (panel.x + 24.0, panel.right() - 24.0);
+    let mut action = None;
+
+    // Volume: quieter and louder buttons with the steps between them.
+    let volume = |label: &str, y: f32, on: bool, level: u8| {
+        ui::text(label, left, y + 28.0, 19.0, WHITE);
+        let level = if on { level } else { 0 };
+        let less = Rect::new(right - 212.0, y, 44.0, 44.0);
+        let more = Rect::new(right - 44.0, y, 44.0, 44.0);
+        for i in 0..VOLUME_STEPS {
+            let h = 10.0 + i as f32 * 4.5;
+            let c = if i < level { ACCENT } else { Color::new(1.0, 1.0, 1.0, 0.15) };
+            ui::rounded_rect(Rect::new(less.right() + 15.0 + i as f32 * 20.0, y + 37.0 - h, 13.0, h), 3.0, c);
+        }
+        let quieter = ui::button(less, "-", 24.0, input, level > 0);
+        let louder = ui::button(more, "+", 24.0, input, level < VOLUME_STEPS);
+        (quieter || louder).then_some(louder)
+    };
+    if let Some(louder) = volume("Music", 256.0, save.music, save.music_level) {
+        action = Some(Setting::Music { louder });
+    }
+    if let Some(louder) = volume("Sound", 314.0, !save.muted, save.sound_level) {
+        action = Some(Setting::Sound { louder });
+    }
+
+    let toggle = |label: &str, note: &str, y: f32, on: bool| {
+        ui::text(label, left, y + 19.0, 19.0, WHITE);
+        ui::text(note, left, y + 37.0, 12.5, Color::new(1.0, 1.0, 1.0, 0.5));
+        ui::button(Rect::new(right - 80.0, y, 80.0, 44.0), if on { "On" } else { "Off" }, 18.0, input, true)
+    };
+    if toggle("Colour symbols", "A shape on every colour", 374.0, save.symbols) {
+        action = Some(Setting::Symbols);
+    }
+    if toggle("Calm effects", "No shaking or flashing", 434.0, save.calm) {
+        action = Some(Setting::Calm);
+    }
+    if ui::button(Rect::new(VW / 2.0 - 90.0, 504.0, 180.0, 48.0), "Done", 22.0, input, true) {
+        return Some(SettingsAction::Close);
+    }
+    action.map(SettingsAction::Change)
+}
+
+/// `keys` is false while the settings are open on top.
+pub fn pause_overlay(input: &Input, keys: bool) -> Option<PauseAction> {
+    dim(0.6);
+    placed(0.5, input, |input| pause_panel(input, keys))
+}
+
+fn pause_panel(input: &Input, keys: bool) -> Option<PauseAction> {
+    let panel = Rect::new(70.0, 184.0, VW - 140.0, 372.0);
     ui::card(panel, 18.0, PANEL);
     ui::text_shadowed("Paused", VW / 2.0, 239.0, 38.0, 1.0, WHITE);
     let how = if touch_mode() { "Your game is waiting for you." } else { "Mouse released. Esc or Resume to continue." };
@@ -797,7 +855,7 @@ fn pause_panel(save: &SaveData, input: &Input) -> Option<PauseAction> {
     let b1 = Rect::new(VW / 2.0 - 110.0, 292.0, 220.0, 50.0);
     let b2 = Rect::new(VW / 2.0 - 110.0, 354.0, 220.0, 50.0);
     let b3 = Rect::new(VW / 2.0 - 110.0, 416.0, 220.0, 50.0);
-    if ui::button(b1, "Resume", 22.0, input, true) || is_key_pressed(KeyCode::Enter) {
+    if ui::button(b1, "Resume", 22.0, input, true) || (keys && is_key_pressed(KeyCode::Enter)) {
         return Some(PauseAction::Resume);
     }
     if ui::button(b2, "Restart", 22.0, input, true) {
@@ -806,7 +864,10 @@ fn pause_panel(save: &SaveData, input: &Input) -> Option<PauseAction> {
     if ui::button(b3, "Quit to menu", 22.0, input, true) {
         return Some(PauseAction::Menu);
     }
-    switches(save, 484.0, 260.0, 260.0, input).map(PauseAction::Switch)
+    if ui::button(Rect::new(VW / 2.0 - 110.0, 478.0, 220.0, 50.0), "Settings", 22.0, input, true) {
+        return Some(PauseAction::Settings);
+    }
+    None
 }
 
 // ----- Menus ---------------------------------------------------------------------
@@ -825,7 +886,7 @@ pub enum MenuAction {
     Levels,
     Daily,
     Records,
-    Switch(Switch),
+    Settings,
     Quit,
 }
 
@@ -903,14 +964,14 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
     }
     ui::text_centered(&note, VW / 2.0, 501.0, 14.0, if done { with_alpha(ACCENT, 0.8) } else { sub });
     let half = (w - 10.0) / 2.0;
-    if let Some(s) = switches(save, 514.0, w, half, input) {
-        action = Some(MenuAction::Switch(s));
+    if ui::button(Rect::new(x, 524.0, half, 46.0), "Settings", 17.0, input, true) {
+        action = Some(MenuAction::Settings);
     }
-    if ui::button(Rect::new(x + half + 10.0, 570.0, half, 46.0), "Records", 17.0, input, true) {
+    if ui::button(Rect::new(x + half + 10.0, 524.0, half, 46.0), "Records", 17.0, input, true) {
         action = Some(MenuAction::Records);
     }
     // Phone apps don't have Quit: Back or Home leaves.
-    if !touch_mode() && ui::button(Rect::new(x, 626.0, w, 46.0), "Quit", 20.0, input, true) {
+    if !touch_mode() && ui::button(Rect::new(x, 582.0, w, 46.0), "Quit", 20.0, input, true) {
         action = Some(MenuAction::Quit);
     }
     action

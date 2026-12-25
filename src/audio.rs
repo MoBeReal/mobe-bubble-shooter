@@ -58,6 +58,9 @@ pub struct Audio {
     sounds: Vec<Option<Sound>>,
     pub muted: bool,
     pub music_on: bool,
+    /// 0 to 1, on top of how loud each is by nature.
+    pub sound_volume: f32,
+    pub music_volume: f32,
     music: Music,
 }
 
@@ -79,7 +82,7 @@ impl Audio {
         std::thread::spawn(move || {
             let _ = send.send(crate::music::wav());
         });
-        Audio { sounds, muted, music_on, music: Music::Coming(receive) }
+        Audio { sounds, muted, music_on, sound_volume: 1.0, music_volume: 1.0, music: Music::Coming(receive) }
     }
 
     /// Call every frame: starts, fades and stops the music. `paused` turns it
@@ -95,8 +98,8 @@ impl Audio {
         let Music::Ready { sound, playing, volume } = &mut self.music else { return };
         let target = match (self.music_on, paused) {
             (false, _) => 0.0,
-            (true, true) => MUSIC_VOLUME * MUSIC_PAUSED,
-            (true, false) => MUSIC_VOLUME,
+            (true, true) => MUSIC_VOLUME * self.music_volume * MUSIC_PAUSED,
+            (true, false) => MUSIC_VOLUME * self.music_volume,
         };
         if self.music_on && !*playing {
             *playing = true;
@@ -117,7 +120,7 @@ impl Audio {
     /// No sounds at all (used by tests).
     #[allow(dead_code)]
     pub fn silent() -> Self {
-        Audio { sounds: Vec::new(), muted: true, music_on: false, music: Music::None }
+        Audio { sounds: Vec::new(), muted: true, music_on: false, sound_volume: 0.0, music_volume: 0.0, music: Music::None }
     }
 
     pub fn play(&self, s: Sfx) {
@@ -125,7 +128,7 @@ impl Audio {
             return;
         }
         if let Some(Some(sound)) = self.sounds.get(s.index()) {
-            play_sound(sound, PlaySoundParams { looped: false, volume: 0.8 });
+            play_sound(sound, PlaySoundParams { looped: false, volume: 0.8 * self.sound_volume });
         }
     }
 }

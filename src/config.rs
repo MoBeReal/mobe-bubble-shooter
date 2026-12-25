@@ -107,8 +107,10 @@ pub const POP_STAGGER: f32 = 0.035; // seconds between bubbles in a pop cascade
 pub const POP_TIME: f32 = 0.07; // brief swell before a bubble bursts
 pub const GRAVITY: f32 = 1500.0;
 pub const MUSIC_VOLUME: f32 = 0.4; // sound effects play at 0.8
+pub const VOLUME_STEPS: u8 = 5; // in the settings
 pub const MUSIC_PAUSED: f32 = 0.35; // share of that on the pause screen
 pub const TOUCH_FIRE_WAIT: f32 = 0.35; // how long a lifted shot waits for the last one to land
+pub const SCREEN_FADE: f32 = 0.22; // seconds for a new screen to fade in
 pub const END_SCREEN_DELAY: f32 = 0.9; // let the last animations play first
 
 // ----- Rules -----------------------------------------------------------------

@@ -57,6 +57,12 @@ impl Input {
         d.x.signum() as i32
     }
 
+    /// Input that touches nothing, for a screen that is covered by another.
+    pub fn nothing(self) -> Self {
+        let nowhere = Vec2::splat(-10_000.0);
+        Input { mouse: nowhere, press: nowhere, left: false, right: false, finger: None }
+    }
+
     /// The same input for content drawn `dy` lower.
     pub fn shifted(mut self, dy: f32) -> Self {
         self.mouse.y -= dy;

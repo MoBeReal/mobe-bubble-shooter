@@ -3,6 +3,7 @@
 //!   Android: the app's private storage (MainActivity.java sets XDG_DATA_HOME)
 //!   Others:  ~/.local/share/bubble_shooter/save.txt
 
+use crate::config::VOLUME_STEPS;
 use crate::game::Tally;
 use std::path::{Path, PathBuf};
 
@@ -26,8 +27,13 @@ pub struct SaveData {
     pub totals: Tally,
     pub muted: bool,
     pub music: bool,
+    /// Volume steps, 1 to VOLUME_STEPS.
+    pub sound_level: u8,
+    pub music_level: u8,
     /// Draw a symbol on each colour.
     pub symbols: bool,
+    /// No shaking, flashing or bending of the screen.
+    pub calm: bool,
 }
 
 /// Where the game keeps its files.
@@ -72,7 +78,10 @@ impl SaveData {
             totals: Tally::default(),
             muted: false,
             music: true,
+            sound_level: VOLUME_STEPS,
+            music_level: VOLUME_STEPS,
             symbols: false,
+            calm: false,
         }
     }
 
@@ -103,6 +112,9 @@ impl SaveData {
                         s.music = !s.muted;
                     }
                     "music" => s.music = value.trim() == "1",
+                    "calm" => s.calm = value.trim() == "1",
+                    "sound_level" => s.sound_level = value.trim().parse().unwrap_or(VOLUME_STEPS).clamp(1, VOLUME_STEPS),
+                    "music_level" => s.music_level = value.trim().parse().unwrap_or(VOLUME_STEPS).clamp(1, VOLUME_STEPS),
                     "symbols" => s.symbols = value.trim() == "1",
                     "level_stars" => {
                         for (i, v) in value.split(',').enumerate().take(levels) {
@@ -151,7 +163,7 @@ impl SaveData {
         let bests: Vec<String> = self.level_best.iter().map(|b| b.to_string()).collect();
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
         let text = format!(
-            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{},{}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\n",
+            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{},{}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nsound_level={}\nmusic_level={}\n",
             self.endless_best,
             self.unlocked,
             bests.join(","),
@@ -165,7 +177,10 @@ impl SaveData {
             self.totals.to_text(),
             self.muted as u8,
             self.music as u8,
-            self.symbols as u8
+            self.symbols as u8,
+            self.calm as u8,
+            self.sound_level,
+            self.music_level
         );
         write(&save_path(), &text);
     }

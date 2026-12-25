@@ -30,7 +30,7 @@ use audio::{Audio, Sfx};
 use config::*;
 use game::{Game, Mode, Status};
 use macroquad::prelude::*;
-use render::{EndAction, LevelAction, MenuAction, Switch};
+use render::{EndAction, LevelAction, MenuAction, Setting, SettingsAction};
 use resume::Slot;
 use save::SaveData;
 use ui::Input;
@@ -121,16 +121,39 @@ fn toggle_music(audio: &mut Audio, save: &mut SaveData) {
     save.store();
 }
 
-fn flip(switch: Switch, audio: &mut Audio, save: &mut SaveData) {
-    match switch {
-        Switch::Music => toggle_music(audio, save),
-        Switch::Sound => toggle_sound(audio, save),
-        Switch::Symbols => {
-            save.symbols = !save.symbols;
-            render::set_symbols(save.symbols);
-            save.store();
-        }
+/// Puts the saved settings into effect.
+fn apply_settings(audio: &mut Audio, save: &SaveData) {
+    let share = |level: u8| level as f32 / VOLUME_STEPS as f32;
+    audio.muted = save.muted;
+    audio.music_on = save.music;
+    audio.sound_volume = share(save.sound_level);
+    audio.music_volume = share(save.music_level);
+    render::set_symbols(save.symbols);
+    render::set_calm(save.calm);
+}
+
+/// One step louder or quieter. The quietest step is off, which keeps the level at 1.
+fn step_volume(on: bool, level: u8, louder: bool) -> (bool, u8) {
+    match (on, louder) {
+        (false, true) => (true, 1),
+        (false, false) => (false, level),
+        (true, true) => (true, (level + 1).min(VOLUME_STEPS)),
+        (true, false) => (level > 1, level.max(2) - 1),
     }
+}
+
+fn change(setting: Setting, audio: &mut Audio, save: &mut SaveData) {
+    match setting {
+        Setting::Music { louder } => (save.music, save.music_level) = step_volume(save.music, save.music_level, louder),
+        Setting::Sound { louder } => {
+            let (on, level) = step_volume(!save.muted, save.sound_level, louder);
+            (save.muted, save.sound_level) = (!on, level);
+        }
+        Setting::Symbols => save.symbols = !save.symbols,
+        Setting::Calm => save.calm = !save.calm,
+    }
+    apply_settings(audio, save);
+    save.store();
     audio.play(Sfx::Click);
 }
 
@@ -237,7 +260,10 @@ async fn main() {
     macroquad::rand::srand(macroquad::miniquad::date::now() as u64);
     let mut save = SaveData::load(levels::all().len());
     let mut audio = Audio::load(save.muted, save.music).await;
-    render::set_symbols(save.symbols);
+    apply_settings(&mut audio, &save);
+    let mut settings_open = false;
+    // 1 right after changing screens, falling to 0 as the new one fades in.
+    let mut fade = 0.0;
     let mut screen = Screen::Menu;
     let mut waiting = unfinished();
     let mut gfx = gfx::Gfx::new();
@@ -262,9 +288,13 @@ async fn main() {
         ui::set_scale(px);
         let mut post = gfx::PostFx::default();
 
-        let input = read_input(&mut tracker);
+        let real_input = read_input(&mut tracker);
+        // While the settings are open, the screen behind them gets no input.
+        let input = if settings_open { real_input.nothing() } else { real_input };
         // Android's Back button or swipe does what Esc does on a keyboard.
-        let esc = is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Back);
+        let real_esc = is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Back);
+        let esc = real_esc && !settings_open;
+        let settings_were_open = settings_open;
 
         if is_key_pressed(KeyCode::M) {
             toggle_sound(&mut audio, &mut save);
@@ -296,7 +326,10 @@ async fn main() {
                     audio.play(Sfx::Click);
                     next = Some(Screen::Records);
                 }
-                Some(MenuAction::Switch(s)) => flip(s, &mut audio, &mut save),
+                Some(MenuAction::Settings) => {
+                    audio.play(Sfx::Click);
+                    settings_open = true;
+                }
                 Some(MenuAction::Quit) => return,
                 None => {}
             },
@@ -375,7 +408,7 @@ async fn main() {
 
                 if *paused {
                     quiet = true;
-                    match render::pause_overlay(&save, &input) {
+                    match render::pause_overlay(&input, !settings_open) {
                         Some(render::PauseAction::Resume) => *paused = false,
                         Some(render::PauseAction::Restart) => {
                             audio.play(Sfx::Click);
@@ -384,7 +417,10 @@ async fn main() {
                             resume::forget(Slot::of(game.mode));
                             next = Some(play(game.mode, &save));
                         }
-                        Some(render::PauseAction::Switch(s)) => flip(s, &mut audio, &mut save),
+                        Some(render::PauseAction::Settings) => {
+                            audio.play(Sfx::Click);
+                            settings_open = true;
+                        }
                         Some(render::PauseAction::Menu) => {
                             // Endless and the daily wait for you; leaving a level gives it up.
                             if matches!(game.mode, Mode::Level(_)) {
@@ -419,8 +455,20 @@ async fn main() {
                 want_lock = game.status == Status::Playing && !*paused && focused;
             }
         }
+        if settings_were_open {
+            match render::settings_overlay(&save, &real_input) {
+                Some(SettingsAction::Change(s)) => change(s, &mut audio, &mut save),
+                Some(SettingsAction::Close) => {
+                    audio.play(Sfx::Click);
+                    settings_open = false;
+                }
+                None if real_esc => settings_open = false,
+                None => {}
+            }
+        }
         if let Some(s) = next {
             screen = s;
+            fade = 1.0;
             if !matches!(screen, Screen::Play { .. }) {
                 waiting = unfinished();
             }
@@ -432,8 +480,26 @@ async fn main() {
         }
         cursor_locked = want_lock;
 
+        if fade > 0.0 {
+            render::fade_in(fade);
+            fade -= dt / SCREEN_FADE;
+        }
         audio.update(dt, quiet).await;
         gfx.end(&post);
         next_frame().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn volume_goes_down_to_off_and_back_up() {
+        assert_eq!(step_volume(true, 5, true), (true, 5));
+        assert_eq!(step_volume(true, 2, false), (true, 1));
+        assert_eq!(step_volume(true, 1, false), (false, 1));
+        assert_eq!(step_volume(false, 1, false), (false, 1));
+        assert_eq!(step_volume(false, 1, true), (true, 1));
     }
 }
