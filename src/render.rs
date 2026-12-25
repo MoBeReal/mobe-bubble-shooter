@@ -622,7 +622,8 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
         Mode::Level(_) | Mode::Daily(_) => {
             let name = match (&g.level, g.mode) {
                 (Some(l), Mode::Level(i)) => format!("{}  {}", levels::label(i), l.name),
-                (Some(l), _) => l.name.clone(),
+                // Without the date, which would run into a long score.
+                (Some(l), _) => l.name.split("  -  ").next().unwrap_or_default().to_string(),
                 _ => String::new(),
             };
             let goal = match g.goal {
