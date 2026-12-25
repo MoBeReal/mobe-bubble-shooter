@@ -46,7 +46,7 @@ fn theme(day: u32) -> Theme {
         3 => Theme { name: "Explosive Thursday", colors: 5, rows: 7, pieces: 7, piece: |_| Cell::Bomb, ..plain },
         4 => Theme { name: "Colourful Friday", pieces: 20, piece: |k| Cell::Chameleon(k, k), par: 13, ..plain },
         5 => Theme { name: "Starry Saturday", colors: 5, pieces: 7, piece: |_| Cell::Star, goal: Goal::Stars, par: 10, ..plain },
-        _ => Theme { name: "Big Sunday", colors: 5, rows: 7, par: 19, ..plain },
+        _ => Theme { name: "Stormy Sunday", colors: 5, rows: 7, pieces: 5, piece: |_| Cell::Bolt, par: 16, ..plain },
     }
 }
 
