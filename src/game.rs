@@ -871,6 +871,10 @@ impl Game {
         if (n + d) as usize >= SPECIAL_THRESHOLD && self.status == Status::Playing {
             self.next = self.random_special();
             self.fx.popup(shooter_pos() + vec2(-105.0, -50.0), "Special!", ACCENT, 18.0);
+            if let Some(left) = &mut self.time_left {
+                *left = (*left + RUSH_BONUS).min(RUSH_TIME);
+                self.fx.popup(vec2(VW / 2.0, 420.0), format!("+{RUSH_BONUS} seconds"), ACCENT, 28.0);
+            }
             audio.play(Sfx::Special);
         }
     }
@@ -1428,6 +1432,18 @@ mod tests {
         let mut g = Game::new(Mode::Endless);
         g.shoot_instant(1.5, &Audio::silent());
         assert!(!g.can_undo());
+    }
+
+    #[test]
+    fn a_big_clear_in_rush_wins_time_even_at_the_last_moment() {
+        for (left, after) in [(0.0, RUSH_BONUS), (60.0, 60.0 + RUSH_BONUS), (RUSH_TIME, RUSH_TIME)] {
+            let mut g = Game::new(Mode::Rush);
+            g.grid = Grid::from_layout(&["RRRRRRRRRRRR", "RRRRRGGBBYY"]).unwrap();
+            g.time_left = Some(left);
+            let below = g.grid.cell_pos(2, 2);
+            g.land(below, Ammo::Color(0), &Audio::silent());
+            assert_eq!((g.status, g.time_left), (Status::Playing, Some(after)));
+        }
     }
 
     #[test]

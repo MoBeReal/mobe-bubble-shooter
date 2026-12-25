@@ -127,6 +127,8 @@ pub const SPECIAL_CHANCE: f32 = 0.03;
 pub const CLEAR_BONUS: u32 = 1000;
 /// How long a game of Rush lasts, in seconds.
 pub const RUSH_TIME: f32 = 120.0;
+/// Rush: seconds won by clearing SPECIAL_THRESHOLD bubbles with one shot.
+pub const RUSH_BONUS: f32 = 3.0;
 /// Shots before a clock bubble turns to stone.
 pub const CLOCK_SHOTS: u8 = 9;
 /// How many daily challenges stay open to play, today's included.
