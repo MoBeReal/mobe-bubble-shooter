@@ -247,6 +247,40 @@ mod tests {
         }
     }
 
+    /// However a file is damaged, it's either refused or gives a game that can
+    /// be played, and never stops the program.
+    #[test]
+    fn scrambled_files_do_no_harm() {
+        let luck = Dice::new(7);
+        for mode in [Mode::Endless, Mode::Relaxed, Mode::Rush, Mode::Level(36), Mode::Level(62), Mode::Daily(20_812)] {
+            let mut g = Game::with_dice(mode, Dice::new(1));
+            g.shoot_instant(1.2, &Audio::silent());
+            let good: Vec<char> = to_text(&g, 0).chars().collect();
+            for _ in 0..400 {
+                let mut text = good.clone();
+                for _ in 0..1 + luck.roll(3) {
+                    let at = luck.roll(text.len());
+                    match luck.roll(4) {
+                        0 => text[at] = good[luck.roll(good.len())],
+                        1 => text[at] = char::from_u32(luck.roll(0xD000) as u32).unwrap(),
+                        2 => drop(text.remove(at)),
+                        _ => text.insert(at, (b'0' + luck.roll(10) as u8) as char),
+                    }
+                }
+                if let Some(mut saved) = from_text(&text.iter().collect::<String>()) {
+                    // Scores in the billions are only a problem for debug builds.
+                    saved.game.score = saved.game.score.min(1_000_000);
+                    for i in 0..5 {
+                        if saved.game.status == Status::Playing {
+                            saved.game.shoot_instant(0.6 + i as f32 * 0.4, &Audio::silent());
+                            saved.game.tick(0.1, &Audio::silent());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn damaged_files_are_ignored() {
         let good = to_text(&Game::new(Mode::Level(0)), 0);

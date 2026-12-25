@@ -65,6 +65,13 @@ pub fn write(path: &Path, text: &str) {
     }
 }
 
+/// Whether a save file is complete. Every version has written these lines, and
+/// a new line at the end.
+fn whole(text: &str) -> bool {
+    let has = |key: &str| text.lines().any(|l| l.starts_with(key));
+    text.ends_with('\n') && has("unlocked=") && has("level_stars=")
+}
+
 impl SaveData {
     pub fn new(levels: usize) -> Self {
         SaveData {
@@ -90,57 +97,70 @@ impl SaveData {
         }
     }
 
+    /// Reads the save file, or the copy from an earlier start if a power cut
+    /// or the like has damaged it.
     pub fn load(levels: usize) -> Self {
+        let (main, spare) = (save_path(), save_path().with_extension("bak"));
+        let read = |path: &Path| std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let text = read(&main);
+        if whole(&text) {
+            let _ = std::fs::copy(&main, &spare);
+            return SaveData::parse(&text, levels);
+        }
+        let older = read(&spare);
+        SaveData::parse(if whole(&older) { &older } else { &text }, levels)
+    }
+
+    /// Takes what it can read and leaves the rest as in a new game.
+    fn parse(text: &str, levels: usize) -> Self {
         let mut s = SaveData::new(levels);
-        if let Ok(text) = std::fs::read_to_string(save_path()) {
-            for line in text.lines() {
-                let Some((key, value)) = line.split_once('=') else { continue };
-                match key.trim() {
-                    "endless_best" => s.endless_best = value.trim().parse().unwrap_or(0),
-                    "rush_best" => s.rush_best = value.trim().parse().unwrap_or(0),
-                    "unlocked" => s.unlocked = value.trim().parse().unwrap_or(1),
-                    "daily" => {
-                        let n: Vec<u32> = value.split(',').filter_map(|v| v.trim().parse().ok()).collect();
-                        if let [day, shots, best, stars, streak, longest] = n[..] {
-                            s.daily_day = day;
-                            s.daily_shots = shots;
-                            s.daily_best = best;
-                            s.daily_stars = stars.min(3) as u8;
-                            s.daily_streak = streak;
-                            s.longest_streak = longest;
-                        }
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else { continue };
+            match key.trim() {
+                "endless_best" => s.endless_best = value.trim().parse().unwrap_or(0),
+                "rush_best" => s.rush_best = value.trim().parse().unwrap_or(0),
+                "unlocked" => s.unlocked = value.trim().parse().unwrap_or(1),
+                "daily" => {
+                    let n: Vec<u32> = value.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+                    if let [day, shots, best, stars, streak, longest] = n[..] {
+                        s.daily_day = day;
+                        s.daily_shots = shots;
+                        s.daily_best = best;
+                        s.daily_stars = stars.min(3) as u8;
+                        s.daily_streak = streak;
+                        s.longest_streak = longest;
                     }
-                    "daily_log" => {
-                        let entry = |e: &str| {
-                            let (day, stars) = e.split_once(':')?;
-                            Some((day.trim().parse().ok()?, stars.trim().parse::<u8>().ok()?.min(3)))
-                        };
-                        s.daily_log = value.split(',').filter_map(entry).collect();
-                    }
-                    "totals" => s.totals = Tally::from_text(value).unwrap_or_default(),
-                    "muted" => {
-                        s.muted = value.trim() == "1";
-                        // Saves from before there was music: if you wanted
-                        // silence, you still do. A "music" line overrides it.
-                        s.music = !s.muted;
-                    }
-                    "music" => s.music = value.trim() == "1",
-                    "calm" => s.calm = value.trim() == "1",
-                    "sound_level" => s.sound_level = value.trim().parse().unwrap_or(VOLUME_STEPS).clamp(1, VOLUME_STEPS),
-                    "music_level" => s.music_level = value.trim().parse().unwrap_or(VOLUME_STEPS).clamp(1, VOLUME_STEPS),
-                    "symbols" => s.symbols = value.trim() == "1",
-                    "level_stars" => {
-                        for (i, v) in value.split(',').enumerate().take(levels) {
-                            s.level_stars[i] = v.trim().parse::<u8>().unwrap_or(0).min(3);
-                        }
-                    }
-                    "level_best" => {
-                        for (i, v) in value.split(',').enumerate().take(levels) {
-                            s.level_best[i] = v.trim().parse().unwrap_or(0);
-                        }
-                    }
-                    _ => {}
                 }
+                "daily_log" => {
+                    let entry = |e: &str| {
+                        let (day, stars) = e.split_once(':')?;
+                        Some((day.trim().parse().ok()?, stars.trim().parse::<u8>().ok()?.min(3)))
+                    };
+                    s.daily_log = value.split(',').filter_map(entry).collect();
+                }
+                "totals" => s.totals = Tally::from_text(value).unwrap_or_default(),
+                "muted" => {
+                    s.muted = value.trim() == "1";
+                    // Saves from before there was music: if you wanted
+                    // silence, you still do. A "music" line overrides it.
+                    s.music = !s.muted;
+                }
+                "music" => s.music = value.trim() == "1",
+                "calm" => s.calm = value.trim() == "1",
+                "sound_level" => s.sound_level = value.trim().parse().unwrap_or(VOLUME_STEPS).clamp(1, VOLUME_STEPS),
+                "music_level" => s.music_level = value.trim().parse().unwrap_or(VOLUME_STEPS).clamp(1, VOLUME_STEPS),
+                "symbols" => s.symbols = value.trim() == "1",
+                "level_stars" => {
+                    for (i, v) in value.split(',').enumerate().take(levels) {
+                        s.level_stars[i] = v.trim().parse::<u8>().unwrap_or(0).min(3);
+                    }
+                }
+                "level_best" => {
+                    for (i, v) in value.split(',').enumerate().take(levels) {
+                        s.level_best[i] = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                _ => {}
             }
         }
         // Having beaten what used to be the last level opens a newer one.
@@ -217,6 +237,17 @@ impl SaveData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_complete_files_count_as_whole() {
+        let good = "endless_best=5\nunlocked=2\nlevel_best=9\nlevel_stars=3\nmuted=0\n";
+        assert!(whole(good));
+        assert_eq!(SaveData::parse(good, 2).level_stars, [3, 0]);
+        for damaged in ["", "\0\0\0\0", &good[..good.len() - 1], &good[..30]] {
+            assert!(!whole(damaged), "{damaged:?}");
+            assert!((1..=2).contains(&SaveData::parse(damaged, 2).unlocked));
+        }
+    }
 
     #[test]
     fn daily_wins_build_a_streak() {
