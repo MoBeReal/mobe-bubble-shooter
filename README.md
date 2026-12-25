@@ -24,7 +24,7 @@ Match three or more of the same colour to pop them. Anything left hanging falls 
 
 | Control | Action |
 |---|---|
-| Mouse | Aim (the dotted line and outline show where the bubble will land, and rings mark what it would pop) |
+| Mouse | Aim (the dotted line and outline show where the bubble will land, and rings mark what it would pop; arrows mark what would fall) |
 | Mouse wheel | Nudge the aim half a degree per notch, for precise shots |
 | Left / Right arrows (or A / D) | Turn the aim; hold Shift for fine control |
 | Left click, Up, W or Enter | Shoot |
