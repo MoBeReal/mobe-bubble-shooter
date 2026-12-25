@@ -3,18 +3,23 @@
 
 use crate::audio::{Audio, Sfx};
 use crate::config::*;
+use crate::daily;
+use crate::dice::Dice;
 use crate::effects::Effects;
 use crate::grid::{Cell, Grid};
-use crate::levels::{self, Goal};
+use crate::levels::{self, Goal, Level};
 use crate::touch::{AimHistory, Finger};
 use crate::ui::Input;
 use macroquad::prelude::*;
 use std::f32::consts::PI;
+use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
     Endless,
     Level(usize),
+    /// The board of this day (days since 1970).
+    Daily(u32),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -54,6 +59,9 @@ pub struct Shot {
 #[derive(Clone)]
 pub struct Game {
     pub mode: Mode,
+    /// The level being played; None in Endless.
+    pub level: Option<Rc<Level>>,
+    pub dice: Dice,
     pub goal: Goal,
     pub grid: Grid,
     pub fx: Effects,
@@ -108,10 +116,6 @@ enum Grab {
     Bubbles,
 }
 
-fn pick_from(colors: &[u8]) -> u8 {
-    colors[rnd(colors.len())]
-}
-
 /// Moves a point along `dir`, bouncing off the side walls.
 pub fn advance(pos: &mut Vec2, dir: &mut Vec2, dist: f32) {
     *pos += *dir * dist;
@@ -136,8 +140,19 @@ pub fn dir_of(angle: f32) -> Vec2 {
 
 impl Game {
     pub fn new(mode: Mode) -> Self {
+        let level = match mode {
+            Mode::Endless => None,
+            Mode::Level(i) => Some(Rc::new(levels::all()[i].clone())),
+            Mode::Daily(day) => Some(Rc::new(daily::level(day))),
+        };
+        let dice = match mode {
+            Mode::Daily(day) => daily::dice(day),
+            _ => Dice::random(),
+        };
         let mut game = Game {
             mode,
+            level: level.clone(),
+            dice,
             goal: Goal::Clear,
             grid: Grid::empty(),
             fx: Effects::new(),
@@ -171,18 +186,17 @@ impl Game {
             warned: false,
             last_mouse: Vec2::ZERO,
         };
-        match mode {
-            Mode::Endless => {
+        match level {
+            None => {
                 for r in 0..6 {
                     for c in 0..game.grid.row_len(r) {
-                        game.grid.cells[r][c] = Cell::Color(rnd(4) as u8);
+                        game.grid.cells[r][c] = Cell::Color(game.dice.roll(4) as u8);
                     }
                 }
                 game.colors = 4;
             }
-            Mode::Level(i) => {
-                let level = &levels::all()[i];
-                game.grid = level.grid().unwrap_or_else(|e| panic!("level {} is malformed: {e}", i + 1));
+            Some(level) => {
+                game.grid = level.grid().unwrap_or_else(|e| panic!("level '{}' is malformed: {e}", level.name));
                 game.goal = level.goal;
                 game.misses_per_row = level.misses;
                 game.shots_left = level.shots;
@@ -217,18 +231,22 @@ impl Game {
         self.grid.count(|c| c == Cell::Star)
     }
 
+    fn pick_from(&self, colors: &[u8]) -> u8 {
+        colors[self.dice.roll(colors.len())]
+    }
+
     /// Deals only colours still on the board, so every bubble is useful.
     fn pick_color(&self) -> u8 {
         let present = self.grid.colors_present();
         if present.is_empty() {
-            rnd(self.colors as usize) as u8
+            self.dice.roll(self.colors as usize) as u8
         } else {
-            pick_from(&present)
+            self.pick_from(&present)
         }
     }
 
     fn random_special(&self) -> Ammo {
-        match rnd(3) {
+        match self.dice.roll(3) {
             0 => Ammo::Bomb,
             1 => Ammo::Rainbow,
             _ => Ammo::Paint(self.pick_color()),
@@ -236,7 +254,7 @@ impl Game {
     }
 
     fn deal(&self) -> Ammo {
-        if self.shots > 5 && chance(SPECIAL_CHANCE) {
+        if self.shots > 5 && self.dice.chance(SPECIAL_CHANCE) {
             self.random_special()
         } else {
             Ammo::Color(self.pick_color())
@@ -734,17 +752,18 @@ impl Game {
     fn add_row(&mut self, audio: &Audio) {
         let palette_now: Vec<u8> = match self.mode {
             Mode::Endless => (0..self.colors).collect(),
-            Mode::Level(_) => {
+            Mode::Level(_) | Mode::Daily(_) => {
                 let p = self.grid.colors_present();
                 if p.is_empty() { (0..MAX_COLORS as u8).collect() } else { p }
             }
         };
         let stones = self.mode == Mode::Endless && self.score >= 5000;
+        let dice = &self.dice;
         self.grid.push_row(|| {
-            if stones && chance(0.06) {
+            if stones && dice.chance(0.06) {
                 Cell::Stone
             } else {
-                Cell::Color(pick_from(&palette_now))
+                Cell::Color(palette_now[dice.roll(palette_now.len())])
             }
         });
         self.fx.shift_down();
@@ -782,8 +801,8 @@ impl Game {
         self.score += CLEAR_BONUS + spare;
         let text = if spare > 0 { format!("Done! +{}", CLEAR_BONUS + spare) } else { format!("Cleared! +{CLEAR_BONUS}") };
         self.fx.callout(text, ACCENT, 44.0);
-        if let Mode::Level(i) = self.mode {
-            self.rating = levels::all()[i].rating(self.shots);
+        if let Some(level) = &self.level {
+            self.rating = level.rating(self.shots);
         }
         self.status = Status::Won;
         audio.play(Sfx::Win);
@@ -826,12 +845,13 @@ impl Game {
         let present = self.grid.colors_present();
         if !present.is_empty() {
             let fix = |a: Ammo| match a {
-                Ammo::Color(k) if !present.contains(&k) => Ammo::Color(pick_from(&present)),
-                Ammo::Paint(k) if !present.contains(&k) => Ammo::Paint(pick_from(&present)),
+                Ammo::Color(k) if !present.contains(&k) => Ammo::Color(self.pick_from(&present)),
+                Ammo::Paint(k) if !present.contains(&k) => Ammo::Paint(self.pick_from(&present)),
                 other => other,
             };
-            self.current = fix(self.current);
-            self.next = fix(self.next);
+            let (current, next) = (fix(self.current), fix(self.next));
+            self.current = current;
+            self.next = next;
         }
     }
 

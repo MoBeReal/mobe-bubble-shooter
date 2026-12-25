@@ -11,6 +11,8 @@
 mod bot;
 mod audio;
 mod config;
+mod daily;
+mod dice;
 mod effects;
 mod game;
 mod gfx;
@@ -91,8 +93,9 @@ fn unfinished() -> render::Unfinished {
         endless: resume::load(Slot::Endless).map(|s| s.game.score),
         level: resume::load(Slot::Level).and_then(|s| match s.game.mode {
             Mode::Level(i) => Some(i),
-            Mode::Endless => None,
+            _ => None,
         }),
+        daily: resume::load(Slot::Daily).is_some_and(|s| s.game.mode == Mode::Daily(daily::today())),
     }
 }
 
@@ -100,6 +103,8 @@ fn best_for(save: &SaveData, mode: Mode) -> u32 {
     match mode {
         Mode::Endless => save.endless_best,
         Mode::Level(i) => save.level_best[i],
+        Mode::Daily(day) if day == save.daily_day => save.daily_best,
+        Mode::Daily(_) => 0,
     }
 }
 
@@ -137,6 +142,11 @@ fn record(save: &mut SaveData, g: &Game) {
                 save.unlocked = save.unlocked.max(i + 2).min(levels::all().len());
                 save.level_stars[i] = save.level_stars[i].max(g.rating);
                 save.level_best[i] = save.level_best[i].max(g.score);
+            }
+        }
+        Mode::Daily(day) => {
+            if g.status == Status::Won {
+                save.daily_won(day, g.shots, g.score, g.rating);
             }
         }
     }
@@ -270,6 +280,10 @@ async fn main() {
                     audio.play(Sfx::Click);
                     next = Some(level_select_for(&save, waiting.level));
                 }
+                Some(MenuAction::Daily) => {
+                    audio.play(Sfx::Click);
+                    next = Some(play_or_resume(Mode::Daily(daily::today()), &save));
+                }
                 Some(MenuAction::Switch(s)) => flip(s, &mut audio, &mut save),
                 Some(MenuAction::Quit) => return,
                 None => {}
@@ -295,7 +309,7 @@ async fn main() {
                 let mode = game.mode;
                 let unlocked = save.unlocked;
                 let back = move || match mode {
-                    Mode::Endless => Screen::Menu,
+                    Mode::Endless | Mode::Daily(_) => Screen::Menu,
                     Mode::Level(i) => Screen::LevelSelect { page: world_page(Some(i), unlocked) },
                 };
                 let playing = game.status == Status::Playing;
@@ -348,7 +362,7 @@ async fn main() {
                         Some(render::PauseAction::Switch(s)) => flip(s, &mut audio, &mut save),
                         Some(render::PauseAction::Menu) => {
                             record(&mut save, game);
-                            // An Endless run waits for you; leaving a level gives it up.
+                            // Endless and the daily wait for you; leaving a level gives it up.
                             if matches!(game.mode, Mode::Level(_)) {
                                 resume::forget(Slot::Level);
                             }

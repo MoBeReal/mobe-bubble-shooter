@@ -2,6 +2,7 @@
 //! the menu screens. Post-processing (bloom, shockwave, vignette) is in gfx.rs.
 
 use crate::config::*;
+use crate::daily;
 use crate::effects::Kind;
 use crate::game::{Ammo, Game, Mode, Status};
 use crate::gfx::{self, PostFx};
@@ -354,8 +355,7 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
 
 /// The level's tip, on a card between the board and the cannon until the first shot.
 fn draw_tip(g: &Game) {
-    let Mode::Level(i) = g.mode else { return };
-    let tip = &levels::all()[i].tip;
+    let Some(tip) = g.level.as_ref().map(|l| &l.tip) else { return };
     if tip.is_empty() || g.shots > 0 || g.status != Status::Playing {
         return;
     }
@@ -528,8 +528,12 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     // Centre: level name and goal.
     let (label, goal) = match g.mode {
         Mode::Endless => ("Endless".to_string(), String::new()),
-        Mode::Level(i) => {
-            let name = format!("{}  {}", levels::label(i), levels::all()[i].name);
+        Mode::Level(_) | Mode::Daily(_) => {
+            let name = match (&g.level, g.mode) {
+                (Some(l), Mode::Level(i)) => format!("{}  {}", levels::label(i), l.name),
+                (Some(l), _) => l.name.clone(),
+                _ => String::new(),
+            };
             let goal = match g.goal {
                 Goal::Clear => "Clear the board".to_string(),
                 Goal::Stars => format!("Free the stars  {} / {}", g.stars_freed, g.stars_total),
@@ -581,8 +585,7 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     }
 
     // The stars a level would earn now, and the shots before one is lost.
-    if let (Mode::Level(i), Status::Playing) = (g.mode, g.status) {
-        let level = &levels::all()[i];
+    if let (Some(level), Status::Playing) = (&g.level, g.status) {
         let p = vec2(48.0, shooter_pos().y + 8.0);
         // The shot about to be fired counts, so this is the best still possible.
         let best = level.rating(g.shots + 1);
@@ -643,7 +646,7 @@ pub fn end_overlay(g: &Game, new_best: bool, input: &Input) -> Option<EndAction>
 fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
     let slide = (1.0 - fade).powi(3) * 40.0;
     let won = g.status == Status::Won;
-    let rated = won && matches!(g.mode, Mode::Level(_));
+    let rated = won && g.level.is_some();
     let extra = if rated { 46.0 } else { 0.0 };
     let shots_line = if rated { 20.0 } else { 0.0 };
     let panel = Rect::new(50.0, 190.0 + slide, VW - 100.0, 330.0 + extra + shots_line);
@@ -652,6 +655,7 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
     let last_level = matches!(g.mode, Mode::Level(i) if i + 1 == levels::all().len());
     let (title, color) = match (g.status, g.mode, g.loss) {
         (Status::Won, _, _) if last_level => ("All levels beaten!", ACCENT),
+        (Status::Won, Mode::Daily(_), _) => ("Daily done!", ACCENT),
         (Status::Won, _, _) => ("Level complete!", ACCENT),
         (_, Mode::Endless, _) => ("Game over", WHITE),
         (_, _, Some(crate::game::Loss::OutOfShots)) => ("Out of shots!", WHITE),
@@ -671,8 +675,8 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
         y += extra;
     }
     ui::text_shadowed(&format!("Score {}", g.score), VW / 2.0, y + 50.0, 28.0, 1.0, WHITE);
-    if let (true, Mode::Level(i)) = (rated, g.mode) {
-        let par = levels::all()[i].par;
+    if let (true, Some(level)) = (rated, &g.level) {
+        let par = level.par;
         let s = if g.shots == 1 { "" } else { "s" };
         let text = if g.rating < 3 { format!("{} shots  -  3 stars takes {par}", g.shots) } else { format!("{} shot{s}", g.shots) };
         ui::text_centered(&text, VW / 2.0, y + 73.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.65));
@@ -686,7 +690,7 @@ fn end_panel(g: &Game, new_best: bool, age: f32, fade: f32, input: &Input) -> Op
 
     let b1 = Rect::new(VW / 2.0 - 120.0, y + 112.0, 240.0, 50.0);
     let b2 = Rect::new(VW / 2.0 - 120.0, y + 176.0, 240.0, 50.0);
-    let won_more = won && !last_level && g.mode != Mode::Endless;
+    let won_more = won && !last_level && matches!(g.mode, Mode::Level(_));
     if won_more {
         if ui::button(b1, "Next level", 22.0, input, true) {
             return Some(EndAction::Next);
@@ -765,11 +769,14 @@ pub struct Unfinished {
     /// The score of the Endless game.
     pub endless: Option<u32>,
     pub level: Option<usize>,
+    /// Today's daily challenge.
+    pub daily: bool,
 }
 
 pub enum MenuAction {
     Endless,
     Levels,
+    Daily,
     Switch(Switch),
     Quit,
 }
@@ -806,38 +813,52 @@ pub fn menu(save: &SaveData, waiting: &Unfinished, input: &Input) -> Option<Menu
 
 fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) -> Option<MenuAction> {
     let bob = (t * 1.8).sin() * 3.0;
-    gfx::glow(vec2(VW / 2.0, 238.0 + bob), 190.0, Color::new(0.45, 0.6, 1.0, 0.16));
-    ui::text_shadowed("Bubble Shooter", VW / 2.0, 255.0 + bob, 54.0, 1.0, WHITE);
-    ui::text_centered("Match three. Drop the rest.", VW / 2.0, 288.0, 17.0, Color::new(1.0, 1.0, 1.0, 0.6));
+    gfx::glow(vec2(VW / 2.0, 216.0 + bob), 190.0, Color::new(0.45, 0.6, 1.0, 0.16));
+    ui::text_shadowed("Bubble Shooter", VW / 2.0, 233.0 + bob, 54.0, 1.0, WHITE);
+    ui::text_centered("Match three. Drop the rest.", VW / 2.0, 262.0, 17.0, Color::new(1.0, 1.0, 1.0, 0.6));
 
     let w = 260.0;
     let x = VW / 2.0 - w / 2.0;
     let sub = Color::new(1.0, 1.0, 1.0, 0.5);
     let mut action = None;
-    if ui::button(Rect::new(x, 320.0, w, 56.0), if waiting.endless.is_some() { "Continue Endless" } else { "Endless" }, 26.0, input, true) {
+    if ui::button(Rect::new(x, 282.0, w, 50.0), if waiting.endless.is_some() { "Continue Endless" } else { "Endless" }, 24.0, input, true) {
         action = Some(MenuAction::Endless);
     }
     let best = match waiting.endless {
         Some(score) => format!("Score {score}  -  Best {}", save.endless_best),
         None => format!("Best {}", save.endless_best),
     };
-    ui::text_centered(&best, VW / 2.0, 395.0, 14.0, sub);
-    if ui::button(Rect::new(x, 406.0, w, 56.0), "Levels", 26.0, input, true) {
+    ui::text_centered(&best, VW / 2.0, 349.0, 14.0, sub);
+    if ui::button(Rect::new(x, 358.0, w, 50.0), "Levels", 24.0, input, true) {
         action = Some(MenuAction::Levels);
     }
     let total_stars: u32 = save.level_stars.iter().map(|&s| s as u32).sum();
     ui::text_centered(
         &format!("{} of {} unlocked  -  {} / {} stars", save.unlocked, levels::all().len(), total_stars, levels::all().len() * 3),
         VW / 2.0,
-        481.0,
+        425.0,
         14.0,
         sub,
     );
-    if let Some(s) = switches(save, 494.0, w, input) {
+    let today = daily::today();
+    let done = save.daily_day == today;
+    if ui::button(Rect::new(x, 434.0, w, 50.0), if waiting.daily { "Continue daily" } else { "Daily challenge" }, 24.0, input, true) {
+        action = Some(MenuAction::Daily);
+    }
+    let mut note = if done {
+        format!("Done in {} shots  -  next in {} h", save.daily_shots, daily::hours_left())
+    } else {
+        "One new board every day".to_string()
+    };
+    if save.streak(today) > 1 {
+        note = format!("{}-day streak  -  {}", save.streak(today), if done { format!("next in {} h", daily::hours_left()) } else { "keep it going".into() });
+    }
+    ui::text_centered(&note, VW / 2.0, 501.0, 14.0, if done { with_alpha(ACCENT, 0.8) } else { sub });
+    if let Some(s) = switches(save, 514.0, w, input) {
         action = Some(MenuAction::Switch(s));
     }
     // Phone apps don't have Quit: Back or Home leaves.
-    if !touch_mode() && ui::button(Rect::new(x, 612.0, w, 46.0), "Quit", 20.0, input, true) {
+    if !touch_mode() && ui::button(Rect::new(x, 626.0, w, 46.0), "Quit", 20.0, input, true) {
         action = Some(MenuAction::Quit);
     }
     action

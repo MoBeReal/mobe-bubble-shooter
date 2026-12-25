@@ -100,11 +100,11 @@ fn choose(g: &Game, skill: Skill) -> (f32, bool) {
     options.get(pick).map(|o| (o.1, o.2)).unwrap_or((PI / 2.0, false))
 }
 
-/// Plays one game of level `i` to the end.
-pub fn play(i: usize, seed: u64, skill: Skill) -> RunResult {
+/// Plays one game to the end.
+pub fn play(mode: Mode, seed: u64, skill: Skill) -> RunResult {
     macroquad::rand::srand(seed);
     let audio = Audio::silent();
-    let mut g = Game::new(Mode::Level(i));
+    let mut g = Game::new(mode);
     while g.status == Status::Playing && g.shots < MAX_SHOTS {
         let (angle, swap) = choose(&g, skill);
         if swap {
@@ -126,7 +126,7 @@ pub struct Report {
 }
 
 pub fn evaluate(i: usize, runs: u32, skill: Skill) -> Report {
-    let results: Vec<RunResult> = (0..runs).map(|k| play(i, 1000 + k as u64 * 7919, skill)).collect();
+    let results: Vec<RunResult> = (0..runs).map(|k| play(Mode::Level(i), 1000 + k as u64 * 7919, skill)).collect();
     let mut win_shots: Vec<u32> = results.iter().filter(|r| r.won).map(|r| r.shots).collect();
     win_shots.sort();
     let pct = |v: &[u32], p: f32| if v.is_empty() { 0 } else { v[((v.len() - 1) as f32 * p).round() as usize] };
@@ -178,6 +178,24 @@ mod tests {
             };
             let row: Vec<String> = marks.iter().zip(at.iter_mut()).map(|(m, v)| format!("{m}:{}", med(v))).collect();
             println!("{} {:<20} {}", levels::label(i), l.name, row.join("  "));
+        }
+    }
+
+    /// How each weekday's daily challenge plays, to set the pars in daily.rs.
+    ///   cargo test --release daily_report -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn daily_report() {
+        for weekday in 0..7 {
+            let shots = |skill| {
+                let runs: Vec<RunResult> = (0..24).map(|w| play(Mode::Daily(20_801 + weekday + 7 * w), w as u64, skill)).collect();
+                let mut won: Vec<u32> = runs.iter().filter(|r| r.won).map(|r| r.shots).collect();
+                won.sort();
+                (won.len() * 100 / runs.len(), won[won.len() / 2], won[won.len() * 4 / 5])
+            };
+            let (strong, casual) = (shots(STRONG), shots(CASUAL));
+            let name = crate::daily::level(20_801 + weekday).name;
+            println!("{name:<32} strong (win%, shots, p80) {strong:?}  casual {casual:?}  par {}", ((strong.2 + casual.1) as f32 * 0.55).round());
         }
     }
 

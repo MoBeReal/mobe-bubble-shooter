@@ -14,6 +14,7 @@ pub enum Goal {
     Score(u32),
 }
 
+#[derive(Clone)]
 pub struct Level {
     pub world: usize,
     pub name: String,
@@ -69,6 +70,23 @@ impl Level {
     pub fn grid(&self) -> Result<Grid, String> {
         let rows: Vec<&str> = self.rows.iter().map(|s| s.as_str()).collect();
         Grid::from_layout(&rows)
+    }
+
+    /// Finds mistakes that would make the level impossible or endless.
+    pub fn check(&self) -> Result<(), String> {
+        let grid = self.grid()?;
+        if !grid.floating().is_empty() {
+            return Err("some bubbles aren't attached to the ceiling".into());
+        }
+        match self.goal {
+            Goal::Stars if grid.count(|c| c == Cell::Star) == 0 => return Err("goal is stars but there are none".into()),
+            Goal::Clear if !grid.has_colors() => return Err("nothing to clear".into()),
+            _ => {}
+        }
+        if self.misses == 0 && self.timer == 0.0 && self.shots.is_none() {
+            return Err("needs misses, timer or shots so it can be lost".into());
+        }
+        Ok(())
     }
 
     /// Stars earned for winning in `shots` shots.
@@ -172,20 +190,7 @@ pub fn parse(src: &str) -> Result<Catalog, String> {
     }
 
     for (i, level) in levels.iter().enumerate() {
-        let where_ = format!("level '{}' ({})", level.name, i + 1);
-        let grid = level.grid().map_err(|e| format!("{where_}: {e}"))?;
-        if !grid.floating().is_empty() {
-            return Err(format!("{where_}: some bubbles aren't attached to the ceiling"));
-        }
-        let stars = grid.count(|c| c == Cell::Star);
-        match level.goal {
-            Goal::Stars if stars == 0 => return Err(format!("{where_}: goal is stars but there are none")),
-            Goal::Clear if !grid.has_colors() => return Err(format!("{where_}: nothing to clear")),
-            _ => {}
-        }
-        if level.misses == 0 && level.timer == 0.0 && level.shots.is_none() {
-            return Err(format!("{where_}: needs misses, timer or shots so it can be lost"));
-        }
+        level.check().map_err(|e| format!("level '{}' ({}): {e}", level.name, i + 1))?;
     }
     if levels.is_empty() {
         return Err("no levels".into());

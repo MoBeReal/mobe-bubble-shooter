@@ -3,6 +3,7 @@
 //! for each way to play, and the file is rewritten after every shot.
 
 use crate::config::*;
+use crate::dice::Dice;
 use crate::game::{Ammo, Game, Mode, Status};
 use crate::grid::{Cell, Grid};
 use crate::levels;
@@ -13,6 +14,7 @@ use std::path::PathBuf;
 pub enum Slot {
     Endless,
     Level,
+    Daily,
 }
 
 impl Slot {
@@ -20,6 +22,7 @@ impl Slot {
         match mode {
             Mode::Endless => Slot::Endless,
             Mode::Level(_) => Slot::Level,
+            Mode::Daily(_) => Slot::Daily,
         }
     }
 
@@ -27,6 +30,7 @@ impl Slot {
         save::folder().join(match self {
             Slot::Endless => "endless.txt",
             Slot::Level => "level.txt",
+            Slot::Daily => "daily.txt",
         })
     }
 }
@@ -78,9 +82,10 @@ fn to_text(g: &Game, old_best: u32) -> String {
         Mode::Endless => "endless".to_string(),
         // The name guards against a new version having changed the level list.
         Mode::Level(i) => format!("level {i} {}", levels::all()[i].name),
+        Mode::Daily(day) => format!("daily {day}"),
     };
     let mut out = format!(
-        "mode={mode}\nold_best={old_best}\nscore={}\nmisses={}\nstreak={}\nshots={}\nstars_freed={}\ndrop_clock={}\ncurrent={}\nnext={}\nparity={}\n",
+        "mode={mode}\nold_best={old_best}\nscore={}\nmisses={}\nstreak={}\nshots={}\nstars_freed={}\ndrop_clock={}\ncurrent={}\nnext={}\nparity={}\ndice={}\n",
         g.score,
         g.misses,
         g.streak,
@@ -90,6 +95,7 @@ fn to_text(g: &Game, old_best: u32) -> String {
         ammo_text(g.current),
         ammo_text(g.next),
         g.grid.parity,
+        g.dice.state(),
     );
     if let Some(n) = g.shots_left {
         out += &format!("shots_left={n}\n");
@@ -107,6 +113,7 @@ fn from_text(text: &str) -> Option<Saved> {
 
     let mode = match field("mode")? {
         "endless" => Mode::Endless,
+        other if other.starts_with("daily ") => Mode::Daily(other[6..].parse().ok().filter(|&d| d < 100_000)?),
         other => {
             let (i, name) = other.strip_prefix("level ")?.split_once(' ')?;
             let i: usize = i.parse().ok()?;
@@ -117,6 +124,7 @@ fn from_text(text: &str) -> Option<Saved> {
         }
     };
     let mut game = Game::new(mode);
+    game.dice = Dice::new(field("dice")?.parse().ok()?);
     game.score = number("score")?;
     game.misses = number("misses")?;
     game.streak = number("streak")?;
@@ -156,7 +164,7 @@ mod tests {
 
     #[test]
     fn a_game_survives_being_written_and_read() {
-        for mode in [Mode::Endless, Mode::Level(4), Mode::Level(36), Mode::Level(42)] {
+        for mode in [Mode::Endless, Mode::Level(4), Mode::Level(36), Mode::Level(42), Mode::Daily(20_812)] {
             let mut g = Game::new(mode);
             for i in 0..5 {
                 g.shoot_instant(1.0 + i as f32 * 0.25, &Audio::silent());
@@ -167,6 +175,7 @@ mod tests {
             let back = from_text(&to_text(&g, 77)).expect("readable");
             assert_eq!(back.old_best, 77);
             let b = back.game;
+            assert_eq!(b.dice.roll(1_000_000), g.dice.roll(1_000_000));
             assert_eq!((b.mode, b.score, b.misses, b.streak, b.shots), (g.mode, g.score, g.misses, g.streak, g.shots));
             assert_eq!((b.current, b.next, b.shots_left, b.drop_clock), (g.current, g.next, g.shots_left, g.drop_clock));
             assert_eq!((b.goal, b.stars_total, b.stars_freed), (g.goal, g.stars_total, g.stars_freed));

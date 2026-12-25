@@ -162,14 +162,6 @@ pub fn death_line_y() -> f32 {
     TOP + R + (DEATH_ROW - 1) as f32 * ROW_H + R
 }
 
-pub fn rnd(n: usize) -> usize {
-    macroquad::rand::gen_range(0, n.max(1) as i32) as usize
-}
-
-pub fn chance(p: f32) -> bool {
-    macroquad::rand::gen_range(0.0f32, 1.0) < p
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

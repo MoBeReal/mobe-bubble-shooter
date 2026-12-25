@@ -12,6 +12,14 @@ pub struct SaveData {
     pub level_best: Vec<u32>,
     /// Best star rating (0-3) per level.
     pub level_stars: Vec<u8>,
+    /// The last daily challenge beaten (days since 1970; 0 = none yet), with
+    /// the fewest shots, best score and stars for it.
+    pub daily_day: u32,
+    pub daily_shots: u32,
+    pub daily_best: u32,
+    pub daily_stars: u8,
+    /// Days in a row up to and including `daily_day`.
+    pub daily_streak: u32,
     pub muted: bool,
     pub music: bool,
     /// Draw a symbol on each colour.
@@ -45,22 +53,41 @@ pub fn write(path: &Path, text: &str) {
 }
 
 impl SaveData {
-    pub fn load(levels: usize) -> Self {
-        let mut s = SaveData {
+    fn new(levels: usize) -> Self {
+        SaveData {
             endless_best: 0,
             unlocked: 1,
             level_best: vec![0; levels],
             level_stars: vec![0; levels],
+            daily_day: 0,
+            daily_shots: 0,
+            daily_best: 0,
+            daily_stars: 0,
+            daily_streak: 0,
             muted: false,
             music: true,
             symbols: false,
-        };
+        }
+    }
+
+    pub fn load(levels: usize) -> Self {
+        let mut s = SaveData::new(levels);
         if let Ok(text) = std::fs::read_to_string(save_path()) {
             for line in text.lines() {
                 let Some((key, value)) = line.split_once('=') else { continue };
                 match key.trim() {
                     "endless_best" => s.endless_best = value.trim().parse().unwrap_or(0),
                     "unlocked" => s.unlocked = value.trim().parse().unwrap_or(1),
+                    "daily" => {
+                        let n: Vec<u32> = value.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+                        if let [day, shots, best, stars, streak] = n[..] {
+                            s.daily_day = day;
+                            s.daily_shots = shots;
+                            s.daily_best = best;
+                            s.daily_stars = stars.min(3) as u8;
+                            s.daily_streak = streak;
+                        }
+                    }
                     "muted" => {
                         s.muted = value.trim() == "1";
                         // Saves from before there was music: if you wanted
@@ -91,19 +118,64 @@ impl SaveData {
         s
     }
 
+    /// Notes a daily challenge beaten. An older day than the last one counts for nothing.
+    pub fn daily_won(&mut self, day: u32, shots: u32, score: u32, stars: u8) {
+        if day == self.daily_day {
+            self.daily_shots = self.daily_shots.min(shots);
+            self.daily_best = self.daily_best.max(score);
+            self.daily_stars = self.daily_stars.max(stars);
+        } else if day > self.daily_day {
+            self.daily_streak = if self.daily_day + 1 == day { self.daily_streak + 1 } else { 1 };
+            self.daily_day = day;
+            self.daily_shots = shots;
+            self.daily_best = score;
+            self.daily_stars = stars;
+        }
+    }
+
+    /// Days in a row, as long as today's board can still continue them.
+    pub fn streak(&self, today: u32) -> u32 {
+        if self.daily_day + 1 >= today { self.daily_streak } else { 0 }
+    }
+
     pub fn store(&self) {
         let bests: Vec<String> = self.level_best.iter().map(|b| b.to_string()).collect();
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
         let text = format!(
-            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\nmuted={}\nmusic={}\nsymbols={}\n",
+            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{}\nmuted={}\nmusic={}\nsymbols={}\n",
             self.endless_best,
             self.unlocked,
             bests.join(","),
             stars.join(","),
+            self.daily_day,
+            self.daily_shots,
+            self.daily_best,
+            self.daily_stars,
+            self.daily_streak,
             self.muted as u8,
             self.music as u8,
             self.symbols as u8
         );
         write(&save_path(), &text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn daily_wins_build_a_streak() {
+        let mut s = SaveData::new(1);
+        s.daily_won(100, 20, 500, 2);
+        s.daily_won(100, 25, 900, 1);
+        assert_eq!((s.daily_shots, s.daily_best, s.daily_stars, s.daily_streak), (20, 900, 2, 1));
+        s.daily_won(101, 30, 100, 1);
+        assert_eq!((s.daily_shots, s.daily_streak), (30, 2));
+        s.daily_won(99, 1, 9999, 3); // an old board finished late
+        assert_eq!((s.daily_day, s.daily_shots), (101, 30));
+        assert_eq!((s.streak(101), s.streak(102), s.streak(103)), (2, 2, 0));
+        s.daily_won(105, 10, 10, 1);
+        assert_eq!(s.daily_streak, 1);
     }
 }
