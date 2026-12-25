@@ -1,6 +1,6 @@
 [package]
 name = "mobe-bubble-shooter"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "A bubble shooter for Windows and Android with 80 levels in eight worlds, a daily challenge and an endless mode."
 repository = "https://github.com/MoBeReal/mobe-bubble-shooter"
