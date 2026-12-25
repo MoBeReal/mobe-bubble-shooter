@@ -23,6 +23,8 @@
 //   =             lightning (clears its whole row when anything next to it is destroyed)
 //   #             stone (can't be matched; falls when cut loose)
 //   .             empty
+// Players' stars are saved by a level's place in this list, so new worlds go at
+// the end, and levels that have been released keep their order.
 // Every bubble must connect to the top row. `cargo test` checks all of this,
 // and `cargo test --release balance_report -- --ignored --nocapture` plays
 // every level with an automated player to measure difficulty.

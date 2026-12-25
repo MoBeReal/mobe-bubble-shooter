@@ -951,7 +951,7 @@ pub fn settings_overlay(save: &SaveData, input: &Input) -> Option<SettingsAction
 }
 
 fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
-    let panel = Rect::new(50.0, 170.0, VW - 100.0, 400.0);
+    let panel = Rect::new(50.0, 170.0, VW - 100.0, 418.0);
     ui::card(panel, 18.0, PANEL);
     ui::text_shadowed("Settings", VW / 2.0, 226.0, 36.0, 1.0, WHITE);
     let (left, right) = (panel.x + 24.0, panel.right() - 24.0);
@@ -990,6 +990,8 @@ fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
     if toggle("Calm effects", "No shaking or flashing", 434.0, save.calm) {
         action = Some(Setting::Calm);
     }
+    let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
+    ui::text_centered(version, VW / 2.0, panel.bottom() - 14.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
     if ui::button(Rect::new(VW / 2.0 - 90.0, 504.0, 180.0, 48.0), "Done", 22.0, input, true) {
         return Some(SettingsAction::Close);
     }
