@@ -139,6 +139,8 @@ pub struct Game {
     /// would fall as a result.
     pub targets: Vec<(usize, usize)>,
     pub falling: Vec<(usize, usize)>,
+    /// Bubbles that paint pots it pops would splash, and the new colours.
+    pub splashed: Vec<(usize, usize, u8)>,
     /// Touch: a finger is aiming, so the guide is shown.
     pub aiming: bool,
     /// Touch: the finger has slid down to where lifting it won't shoot.
@@ -157,6 +159,17 @@ pub struct Game {
 
 /// Rows and columns of some bubbles.
 type Cells = Vec<(usize, usize)>;
+
+/// What a shot would do, for the aim guide.
+#[derive(Default)]
+struct Outcome {
+    /// Popped, blasted or repainted.
+    hit: Cells,
+    /// Left hanging, so they fall.
+    falling: Cells,
+    /// Splashed by paint pots, with their new colours.
+    splashed: Vec<(usize, usize, u8)>,
+}
 
 /// What the finger took hold of when it touched down.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -239,6 +252,7 @@ impl Game {
             aim_path: Vec::new(),
             targets: Vec::new(),
             falling: Vec::new(),
+            splashed: Vec::new(),
             aiming: false,
             cancelling: false,
             grab: Grab::Nothing,
@@ -611,6 +625,7 @@ impl Game {
         self.aim_path.clear();
         self.targets.clear();
         self.falling.clear();
+        self.splashed.clear();
         self.preview = None;
         let mut pos = shooter_pos();
         let mut dir = self.aim_dir();
@@ -619,7 +634,8 @@ impl Game {
             if self.grid.hits(pos) {
                 self.preview = self.grid.snap_cell(pos);
                 if let Some(cell) = self.preview {
-                    (self.targets, self.falling) = self.outcome_at(cell, pos);
+                    let o = self.outcome_at(cell, pos);
+                    (self.targets, self.falling, self.splashed) = (o.hit, o.falling, o.splashed);
                 }
                 return;
             }
@@ -630,11 +646,9 @@ impl Game {
     }
 
     /// What the loaded bubble would do if it landed at `pos` in the empty
-    /// `cell`: the bubbles it would pop, blast or repaint, and those that
-    /// would then fall. Both empty if it would only stick.
-    fn outcome_at(&self, (r, c): (usize, usize), pos: Vec2) -> (Cells, Cells) {
+    /// `cell`. Nothing at all if it would only stick.
+    fn outcome_at(&self, (r, c): (usize, usize), pos: Vec2) -> Outcome {
         let mut grid = self.grid.clone();
-        let nothing = (Vec::new(), Vec::new());
         let seed = if self.current == Ammo::Bomb {
             grid.cells_within(grid.cell_pos(r, c), BOMB_RADIUS)
         } else {
@@ -650,22 +664,26 @@ impl Game {
                 }
                 _ => match self.best_neighbor_color(r, c) {
                     Some(k) => k,
-                    None => return nothing,
+                    None => return Outcome::default(),
                 },
             };
             grid.cells[r][c] = Cell::Color(k);
             let group = grid.group(r, c);
             if group.len() < 3 {
-                return (repainted, Vec::new());
+                return Outcome { hit: repainted, ..Default::default() };
             }
             group
         };
         let mut hit = grid.chain(seed);
+        let painted = grid.splash(&hit);
         for &(r, c) in &hit {
             grid.cells[r][c] = Cell::Empty;
         }
         hit.retain(|&cell| cell != (r, c));
-        (hit, grid.floating())
+        let falling = grid.floating();
+        let color = |(r, c): (usize, usize)| Some((r, c, grid.cells[r][c].matches_as()?));
+        let splashed = painted.into_iter().filter(|cell| !falling.contains(cell)).filter_map(color).collect();
+        Outcome { hit, falling, splashed }
     }
 
     // ----- Landing and resolution ------------------------------------------------
@@ -796,21 +814,16 @@ impl Game {
             audio.play(Sfx::Crack);
         }
         // Paint pots splash whatever coloured bubbles are left around them.
-        let mut splashed = false;
-        for &(r, c) in &order {
-            let Cell::Pot(k) = self.grid.cells[r][c] else { continue };
-            for (nr, nc) in self.grid.neighbors(r, c) {
-                let cell = self.grid.cells[nr][nc];
-                if !doomed[nr][nc] && cell.matches_as().is_some_and(|old| old != k) {
-                    self.grid.cells[nr][nc] = cell.painted(k);
-                    self.fx.sparks(self.grid.cell_pos(nr, nc), palette(k), 5);
-                }
+        for (r, c) in self.grid.splash(&order) {
+            if let Some(k) = self.grid.cells[r][c].matches_as() {
+                self.fx.sparks(self.grid.cell_pos(r, c), palette(k), 5);
             }
-            self.fx.ring(self.grid.cell_pos(r, c), R * 1.5, palette(k), 0.45);
-            splashed = true;
         }
-        if splashed {
-            audio.play(Sfx::Paint);
+        for &(r, c) in &order {
+            if let Cell::Pot(k) = self.grid.cells[r][c] {
+                self.fx.ring(self.grid.cell_pos(r, c), R * 1.5, palette(k), 0.45);
+                audio.play(Sfx::Paint);
+            }
         }
         for (i, &p) in blasts.iter().enumerate() {
             self.fx.blast(p, i as f32 * 0.08);
@@ -1229,13 +1242,13 @@ mod tests {
         g.grid.cells[0][3] = Cell::Color(1);
         let at = g.grid.cell_pos(0, 2);
         g.current = Ammo::Color(0);
-        assert_eq!(g.outcome_at((0, 2), at).0.len(), 2);
+        assert_eq!(g.outcome_at((0, 2), at).hit.len(), 2);
         g.current = Ammo::Rainbow;
-        assert_eq!(g.outcome_at((0, 2), at).0.len(), 2);
+        assert_eq!(g.outcome_at((0, 2), at).hit.len(), 2);
         g.current = Ammo::Color(1); // only two green: it would just stick
-        assert!(g.outcome_at((0, 2), at).0.is_empty());
+        assert!(g.outcome_at((0, 2), at).hit.is_empty());
         g.current = Ammo::Bomb;
-        assert_eq!(g.outcome_at((0, 2), at).0.len(), 3);
+        assert_eq!(g.outcome_at((0, 2), at).hit.len(), 3);
     }
 
     #[test]
@@ -1515,7 +1528,7 @@ mod tests {
     #[test]
     fn the_aim_shows_exactly_what_a_shot_does() {
         let luck = Dice::new(5);
-        let mut checked = 0;
+        let (mut checked, mut splashes) = (0, 0);
         for i in 0..levels::all().len() {
             let mut g = Game::with_dice(Mode::Level(i), Dice::new(i as u64));
             g.misses_per_row = 0;
@@ -1528,7 +1541,7 @@ mod tests {
                 };
                 let pos = g.trace(MIN_ANGLE + luck.roll(1000) as f32 / 1000.0 * (PI - 2.0 * MIN_ANGLE)).unwrap();
                 let Some(cell) = g.grid.snap_cell(pos) else { break };
-                let (hit, falling) = g.outcome_at(cell, pos);
+                let Outcome { hit, falling, splashed } = g.outcome_at(cell, pos);
                 let before = g.grid.clone();
                 let (ammo, score) = (g.current, g.score);
                 g.land(pos, ammo, &Audio::silent());
@@ -1540,10 +1553,21 @@ mod tests {
                     let shown = hit.contains(&(r, c)) || falling.contains(&(r, c));
                     assert_eq!(!g.grid.cells[r][c].occupied(), shown && cleared, "level {i}, {ammo:?} at {cell:?}, bubble {r},{c}");
                 }
+                for &(r, c, k) in &splashed {
+                    assert_eq!(g.grid.cells[r][c].matches_as(), Some(k), "level {i}, {ammo:?} at {cell:?}, splash on {r},{c}");
+                }
+                // And no plain bubble changes colour without it being shown.
+                for (r, c) in before.all_cells().filter(|cell| cleared && !hit.contains(cell)) {
+                    if let (Cell::Color(old), Some(new)) = (before.cells[r][c], g.grid.cells[r][c].matches_as()) {
+                        assert_eq!(old != new, splashed.contains(&(r, c, new)), "level {i}, {ammo:?} at {cell:?}, bubble {r},{c}");
+                    }
+                }
+                splashes += splashed.len();
                 checked += cleared as u32;
             }
         }
         assert!(checked > 200, "only {checked} shots cleared anything");
+        assert!(splashes > 20, "only {splashes} bubbles splashed");
     }
 
     #[test]

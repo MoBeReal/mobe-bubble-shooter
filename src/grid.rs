@@ -267,6 +267,30 @@ impl Grid {
         order
     }
 
+    /// Paint pots among the destroyed bubbles give their colour to the coloured
+    /// ones left around them. Returns those that changed.
+    pub fn splash(&mut self, destroyed: &[(usize, usize)]) -> Vec<(usize, usize)> {
+        let mut doomed = [[false; COLS]; ROWS];
+        for &(r, c) in destroyed {
+            doomed[r][c] = true;
+        }
+        let mut changed = Vec::new();
+        for &(r, c) in destroyed {
+            let Cell::Pot(k) = self.cells[r][c] else { continue };
+            for (nr, nc) in self.neighbors(r, c) {
+                let cell = self.cells[nr][nc];
+                let thawing = matches!(cell, Cell::Ice(_));
+                if !doomed[nr][nc] && (thawing || cell.matches_as().is_some_and(|old| old != k)) {
+                    self.cells[nr][nc] = cell.painted(k);
+                    if !changed.contains(&(nr, nc)) {
+                        changed.push((nr, nc));
+                    }
+                }
+            }
+        }
+        changed
+    }
+
     pub fn colors_present(&self) -> Vec<u8> {
         let mut present = [false; MAX_COLORS];
         for (r, c) in self.all_cells() {

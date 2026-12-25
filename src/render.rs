@@ -361,6 +361,13 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
             gfx::glow(p, R * 1.5, Color::new(1.0, 1.0, 1.0, 0.12 + 0.12 * pulse));
             draw_circle_lines(p.x, p.y, R - 1.5, 2.0, Color::new(1.0, 1.0, 1.0, 0.5 + 0.35 * pulse));
         }
+        // The new colour on those that paint pots would splash.
+        for &(r, c, k) in &g.splashed {
+            let p = g.grid.cell_pos(r, c) + g.fx.offset[r][c] + shake;
+            draw_circle(p.x, p.y, R * 0.46, Color::new(1.0, 1.0, 1.0, 0.9));
+            draw_circle(p.x, p.y, R * 0.34, palette(k));
+            draw_symbol(p, k, R * 0.5, 1.0);
+        }
         // A small arrow on those that would fall with them.
         for &(r, c) in &g.falling {
             let p = g.grid.cell_pos(r, c) + g.fx.offset[r][c] + shake + vec2(0.0, (t * 6.0).sin() * 1.5);
