@@ -192,6 +192,47 @@ mod tests {
         }
     }
 
+    /// Wild shooting in every mode, checking after each shot that the board
+    /// makes sense and that the game could be closed and continued.
+    #[test]
+    fn random_play_never_breaks_the_rules() {
+        let modes = (0..levels::all().len()).map(Mode::Level);
+        let modes = modes.chain((0..14).map(|d| Mode::Daily(20_800 + d))).chain([Mode::Endless, Mode::Relaxed].repeat(8));
+        for (seed, mode) in modes.enumerate() {
+            let luck = Dice::new(seed as u64);
+            let mut g = Game::new(mode);
+            // Start half of the open-ended games late, when everything turns up.
+            if g.level.is_none() && seed % 4 < 2 {
+                g.score = 20_000;
+            }
+            while g.status == Status::Playing && g.shots < 150 {
+                if luck.chance(0.2) {
+                    g.current = [Ammo::Bomb, Ammo::Rainbow, Ammo::Paint(luck.roll(6) as u8)][luck.roll(3)];
+                }
+                if luck.chance(0.3) {
+                    g.swap();
+                }
+                g.shoot_instant(luck.roll(1000) as f32 / 1000.0 * 3.2, &Audio::silent());
+                g.tick(1.5, &Audio::silent());
+                g.fx.particles.clear();
+                if g.status != Status::Playing {
+                    break;
+                }
+                let at = format!("{mode:?} after {} shots", g.shots);
+                assert!(g.grid.floating().is_empty(), "{at}: something floats");
+                assert!(!g.grid.reached_death_row(), "{at}: over the line but still playing");
+                assert!(g.grid.has_colors(), "{at}: nothing left to shoot at");
+                for r in 0..crate::config::ROWS {
+                    let len = g.grid.row_len(r);
+                    assert!(g.grid.cells[r][len..].iter().all(|c| !c.occupied()), "{at}: a bubble outside row {r}");
+                }
+                let text = to_text(&g, 0);
+                let back = from_text(&text).unwrap_or_else(|| panic!("{at}: can't be continued\n{text}"));
+                assert_eq!(to_text(&back.game, 0), text, "{at}: changed by saving");
+            }
+        }
+    }
+
     #[test]
     fn damaged_files_are_ignored() {
         let good = to_text(&Game::new(Mode::Level(0)), 0);
