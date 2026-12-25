@@ -104,6 +104,13 @@ pub fn level(day: u32) -> Level {
     }
 }
 
+/// A won daily challenge in one line, to send to a friend.
+pub fn result_text(day: u32, shots: u32, stars: u8) -> String {
+    let stars: String = (0..3).map(|i| if i < stars { '★' } else { '☆' }).collect();
+    let s = if shots == 1 { "" } else { "s" };
+    format!("Bubble Shooter daily, {}, {}: {stars} in {shots} shot{s}", theme(day).name, date(day))
+}
+
 /// "25 Dec" for a number of days since 1970.
 fn date(day: u32) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -149,5 +156,10 @@ mod tests {
             assert_eq!(l.rows, level(day).rows);
         }
         assert_ne!(level(20_000).rows, level(20_007).rows);
+    }
+
+    #[test]
+    fn a_result_fits_in_a_message() {
+        assert_eq!(result_text(20_812, 9, 2), "Bubble Shooter daily, Colourful Friday, 25 Dec: ★★☆ in 9 shots");
     }
 }

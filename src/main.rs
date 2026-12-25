@@ -289,6 +289,8 @@ async fn main() {
     let mut settings_open = false;
     // The level last lost, and how many times in a row.
     let mut losses = (usize::MAX, 0);
+    // The daily result on show is on the clipboard.
+    let mut copied = false;
     // 1 right after changing screens, falling to 0 as the new one fades in.
     let mut fade = 0.0;
     // Awards just earned, shown one after another, and how long the first has been up.
@@ -498,7 +500,7 @@ async fn main() {
                 } else if game.status != Status::Playing {
                     if game.end_timer > END_SCREEN_DELAY {
                         let can_skip = game.mode == Mode::Level(losses.0) && losses.1 >= LOSSES_TO_SKIP;
-                        match render::end_overlay(game, *new_best, can_skip, &input) {
+                        match render::end_overlay(game, *new_best, can_skip, copied, &input) {
                             Some(EndAction::Next) => {
                                 if let Mode::Level(i) = game.mode {
                                     next = Some(play(Mode::Level(i + 1), &save));
@@ -509,6 +511,14 @@ async fn main() {
                                     save.unlocked = save.unlocked.max(i + 2);
                                     save.store();
                                     next = Some(play(Mode::Level(i + 1), &save));
+                                }
+                            }
+                            Some(EndAction::Copy) => {
+                                audio.play(Sfx::Click);
+                                if let Mode::Daily(day) = game.mode {
+                                    let text = daily::result_text(day, game.shots, game.rating);
+                                    macroquad::miniquad::window::clipboard_set(&text);
+                                    copied = true;
                                 }
                             }
                             Some(EndAction::Retry) => next = Some(play(game.mode, &save)),
@@ -542,6 +552,7 @@ async fn main() {
         }
         if let Some(s) = next {
             screen = s;
+            copied = false;
             fade = 1.0;
             ui::reset_keys();
             if !matches!(screen, Screen::Play { .. }) {

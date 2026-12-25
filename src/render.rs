@@ -721,16 +721,19 @@ pub enum EndAction {
     Next,
     /// Go on without having beaten the level.
     Skip,
+    /// Put the daily challenge's result on the clipboard.
+    Copy,
     Retry,
     Menu,
 }
 
-/// `can_skip` offers the next level after a loss.
-pub fn end_overlay(g: &Game, new_best: bool, can_skip: bool, input: &Input) -> Option<EndAction> {
+/// `can_skip` offers the next level after a loss; `copied` is whether the
+/// result was just copied.
+pub fn end_overlay(g: &Game, new_best: bool, can_skip: bool, copied: bool, input: &Input) -> Option<EndAction> {
     let age = g.end_timer - END_SCREEN_DELAY;
     let fade = (age * 4.0).clamp(0.0, 1.0);
     dim(0.6 * fade);
-    placed(0.5, input, |input| end_panel(g, new_best, can_skip, age, fade, input))
+    placed(0.5, input, |input| end_panel(g, new_best, can_skip, copied, age, fade, input))
 }
 
 /// How close a lost level came.
@@ -743,7 +746,8 @@ fn left_to_do(g: &Game) -> String {
     format!("{n} {what}{} left", if n == 1 { "" } else { "s" })
 }
 
-fn end_panel(g: &Game, new_best: bool, can_skip: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
+#[allow(clippy::too_many_arguments)]
+fn end_panel(g: &Game, new_best: bool, can_skip: bool, copied: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
     let slide = (1.0 - fade).powi(3) * 40.0;
     let won = g.status == Status::Won;
     let rated = won && g.level.is_some();
@@ -805,17 +809,26 @@ fn end_panel(g: &Game, new_best: bool, can_skip: bool, age: f32, fade: f32, inpu
     } else if ui::button(b1, if won || g.mode == Mode::Rush { "Play again" } else { "Try again" }, 22.0, input, true) || enter {
         return Some(EndAction::Retry);
     }
-    // Menu shares its row with another go after a win, or with Skip.
+    // Menu shares its row with another go after a win, with Skip, or with Copy.
     let mut menu = b2;
     let skip = can_skip && !won && !last_level;
-    if won_more || skip {
+    let daily = won && matches!(g.mode, Mode::Daily(_));
+    let shared = won_more || skip || daily;
+    if shared {
         menu.w = (b2.w - 10.0) / 2.0;
         let other = Rect::new(b2.x + menu.w + 10.0, b2.y, menu.w, b2.h);
-        if ui::button(other, if skip { "Skip level" } else { "Replay" }, 19.0, input, true) {
-            return Some(if skip { EndAction::Skip } else { EndAction::Retry });
+        let (label, does) = if skip {
+            ("Skip level", EndAction::Skip)
+        } else if daily {
+            (if copied { "Copied!" } else { "Copy result" }, EndAction::Copy)
+        } else {
+            ("Replay", EndAction::Retry)
+        };
+        if ui::button(other, label, 18.0, input, true) {
+            return Some(does);
         }
     }
-    if ui::button(menu, "Menu", if won_more || skip { 19.0 } else { 22.0 }, input, true) {
+    if ui::button(menu, "Menu", if shared { 18.0 } else { 22.0 }, input, true) {
         return Some(EndAction::Menu);
     }
     None

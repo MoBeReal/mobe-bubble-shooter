@@ -1,6 +1,8 @@
 package io.github.mobereal.bubbleshooter;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Build;
@@ -106,7 +108,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     // miniquad looks these up by name and crashes if one is missing. The game
-    // doesn't use them: it always fills the screen and has no text entry.
+    // only uses the last: it always fills the screen and has no text entry.
     public void setFullScreen(boolean fullscreen) {}
 
     public void showKeyboard(boolean show) {}
@@ -115,7 +117,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         return null;
     }
 
-    public void setClipboardText(String text) {}
+    /** Called from the game, on its own thread, to copy a daily result. */
+    public void setClipboardText(final String text) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(ClipData.newPlainText("Bubble Shooter", text));
+            }
+        });
+    }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
