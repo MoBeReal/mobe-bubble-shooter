@@ -752,7 +752,30 @@ pub fn end_overlay(g: &Game, new_best: bool, can_skip: bool, copied: bool, input
     let age = g.end_timer - END_SCREEN_DELAY;
     let fade = (age * 4.0).clamp(0.0, 1.0);
     dim(0.6 * fade);
+    if finished_world(g) && !calm() {
+        bubble_rain(age);
+    }
     placed(0.5, input, |input| end_panel(g, new_best, can_skip, copied, age, fade, input))
+}
+
+/// Just won the last level of a world.
+fn finished_world(g: &Game) -> bool {
+    let Mode::Level(i) = g.mode else { return false };
+    g.status == Status::Won && levels::worlds().iter().any(|w| w.first + w.count == i + 1)
+}
+
+/// Bubbles of every colour raining down once, behind the end screen.
+fn bubble_rain(age: f32) {
+    let v = layout().view;
+    for i in 0..70 {
+        let r = 6.0 + hash(i, 1) * 9.0;
+        // Bigger ones fall faster, as if they were closer.
+        let y = v.y - r - hash(i, 2) * 700.0 + age.max(0.0) * (150.0 + r * 14.0);
+        if y > v.y - r && y < v.y + v.h + r {
+            let x = hash(i, 3) * VW + (age * 2.0 + i as f32).sin() * 8.0;
+            draw_bubble(vec2(x, y), palette((i % MAX_COLORS as u32) as u8), r, 0.9);
+        }
+    }
 }
 
 /// How close a lost level came.
@@ -779,6 +802,7 @@ fn end_panel(g: &Game, new_best: bool, can_skip: bool, copied: bool, age: f32, f
     let (title, color) = match (g.status, g.mode, g.loss) {
         (Status::Won, _, _) if last_level => ("All levels beaten!", ACCENT),
         (Status::Won, Mode::Daily(_), _) => ("Daily done!", ACCENT),
+        _ if finished_world(g) => ("World complete!", ACCENT),
         (Status::Won, _, _) => ("Level complete!", ACCENT),
         (_, Mode::Endless, _) => ("Game over", WHITE),
         (_, _, Some(crate::game::Loss::Time)) => ("Time's up!", ACCENT),
