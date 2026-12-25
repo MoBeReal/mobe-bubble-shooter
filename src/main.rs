@@ -50,7 +50,7 @@ enum Screen {
         recorded: bool,
         new_best: bool,
         paused: bool,
-        /// The best score when this game started, to tell a new best from one
+        /// `best_for` when this game started, to tell a new best from one
         /// that was already saved along the way.
         old_best: u32,
         /// `shots` when the unfinished game was last written to disk.
@@ -122,14 +122,32 @@ fn unfinished() -> render::Unfinished {
     }
 }
 
+/// The best score for this way to play, or for a daily challenge, the fewest
+/// shots it was won in (0 = not won yet).
 fn best_for(save: &SaveData, mode: Mode) -> u32 {
     match mode {
         Mode::Endless => save.endless_best,
         Mode::Relaxed => 0,
         Mode::Rush => save.rush_best,
         Mode::Level(i) => save.level_best[i],
-        Mode::Daily(day) if day == save.daily_day => save.daily_best,
+        Mode::Daily(day) if day == save.daily_day => save.daily_shots,
         Mode::Daily(_) => 0,
+    }
+}
+
+/// How close a finished game came to the best one, if it did come close.
+fn near_miss(g: &Game, best: u32) -> Option<String> {
+    let s = |n| if n == 1 { "" } else { "s" };
+    match g.mode {
+        Mode::Endless | Mode::Rush => {
+            let n = best.saturating_sub(g.score);
+            (n > 0 && n <= g.score).then(|| format!("{} point{} short of your best", ui::grouped(n), s(n)))
+        }
+        Mode::Daily(_) if g.status == Status::Won && best > 0 => {
+            let n = g.shots.saturating_sub(best);
+            (n > 0).then(|| format!("Your best is {best} shot{}", s(best)))
+        }
+        _ => None,
     }
 }
 
@@ -493,7 +511,11 @@ async fn main() {
                     let counts = matches!(game.mode, Mode::Endless | Mode::Rush) || game.status == Status::Won;
                     // There's no best kept for an older daily to compare with.
                     let old_daily = matches!(game.mode, Mode::Daily(day) if day != save.daily_day);
-                    *new_best = counts && !old_daily && game.score > *old_best;
+                    let better = match game.mode {
+                        Mode::Daily(_) => *old_best == 0 || game.shots < *old_best,
+                        _ => game.score > *old_best,
+                    };
+                    *new_best = counts && !old_daily && better;
                 }
                 post = render::draw_game(game, best_for(&save, game.mode));
 
@@ -531,9 +553,7 @@ async fn main() {
                 } else if game.status != Status::Playing {
                     if game.end_timer > END_SCREEN_DELAY {
                         let can_skip = game.mode == Mode::Level(losses.0) && losses.1 >= LOSSES_TO_SKIP;
-                        let short = matches!(game.mode, Mode::Endless | Mode::Rush)
-                            .then(|| old_best.saturating_sub(game.score))
-                            .filter(|&n| n > 0 && n <= game.score); // further off, it only discourages
+                        let short = near_miss(game, *old_best);
                         match render::end_overlay(game, *new_best, short, can_skip, copied, &input) {
                             Some(EndAction::Next) => {
                                 if let Mode::Level(i) = game.mode {

@@ -602,8 +602,15 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     let score = ui::grouped(g.score);
     let sw = ui::text_width(&score, 30.0);
     ui::text_shadowed(&score, 14.0 + sw / 2.0, 32.0, 30.0, 1.0, WHITE);
-    if g.mode != Mode::Relaxed {
-        ui::text(&format!("Best {}", ui::grouped(best.max(g.score))), 15.0, 49.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
+    let line = match g.mode {
+        Mode::Relaxed => String::new(),
+        // A daily challenge is about the fewest shots.
+        Mode::Daily(_) if best == 0 => String::new(),
+        Mode::Daily(_) => format!("Best {best} shot{}", if best == 1 { "" } else { "s" }),
+        _ => format!("Best {}", ui::grouped(best.max(g.score))),
+    };
+    if !line.is_empty() {
+        ui::text(&line, 15.0, 49.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
     }
     if g.streak > 0 && g.status == Status::Playing {
         let pulse = 1.0 + 0.06 * (t * 7.0).sin();
@@ -747,10 +754,10 @@ pub enum EndAction {
     Menu,
 }
 
-/// `short` is how many points an Endless or Rush game fell short of the best.
+/// `short` says how close the game came to the best one.
 /// `can_skip` offers the next level after a loss; `copied` is whether the
 /// result was just copied.
-pub fn end_overlay(g: &Game, new_best: bool, short: Option<u32>, can_skip: bool, copied: bool, input: &Input) -> Option<EndAction> {
+pub fn end_overlay(g: &Game, new_best: bool, short: Option<String>, can_skip: bool, copied: bool, input: &Input) -> Option<EndAction> {
     let age = g.end_timer - END_SCREEN_DELAY;
     let fade = (age * 4.0).clamp(0.0, 1.0);
     dim(0.6 * fade);
@@ -791,7 +798,7 @@ fn left_to_do(g: &Game) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn end_panel(g: &Game, new_best: bool, short: Option<u32>, can_skip: bool, copied: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
+fn end_panel(g: &Game, new_best: bool, short: Option<String>, can_skip: bool, copied: bool, age: f32, fade: f32, input: &Input) -> Option<EndAction> {
     let slide = (1.0 - fade).powi(3) * 40.0;
     let won = g.status == Status::Won;
     let rated = won && g.level.is_some();
@@ -840,9 +847,7 @@ fn end_panel(g: &Game, new_best: bool, short: Option<u32>, can_skip: bool, copie
         let shine = 0.8 + 0.2 * (g.end_timer * 6.0).sin();
         gfx::glow(vec2(VW / 2.0, y + 76.0), 70.0, with_alpha(ACCENT, 0.25));
         ui::text_shadowed("New best!", VW / 2.0, y + 83.0, 21.0, shine.max(0.9), ACCENT);
-    } else if let Some(n) = short {
-        let s = if n == 1 { "" } else { "s" };
-        let text = format!("{} point{s} short of your best", ui::grouped(n));
+    } else if let Some(text) = short {
         ui::text_centered(&text, VW / 2.0, y + 83.0, 17.0, ACCENT);
     }
 
