@@ -604,8 +604,8 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     ui::text_shadowed(&score, 14.0 + sw / 2.0, 32.0, 30.0, 1.0, WHITE);
     let line = match g.mode {
         Mode::Relaxed => String::new(),
+        _ if best == 0 => String::new(),
         // A daily challenge is about the fewest shots.
-        Mode::Daily(_) if best == 0 => String::new(),
         Mode::Daily(_) => format!("Best {best} shot{}", if best == 1 { "" } else { "s" }),
         _ => format!("Best {}", ui::grouped(best.max(g.score))),
     };
@@ -1067,6 +1067,7 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
     }
     let (endless, color) = match waiting.endless {
         Some(score) => (format!("Continue: {}", ui::grouped(score)), with_alpha(ACCENT, 0.8)),
+        None if save.endless_best == 0 => ("How far?".to_string(), sub),
         None => (format!("Best {}", ui::grouped(save.endless_best)), sub),
     };
     ui::text_centered(&endless, x + half / 2.0, 349.0, 14.0, color);

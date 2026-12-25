@@ -953,7 +953,7 @@ impl Game {
         }
         let spare = self.shots_left.unwrap_or(0) * 50;
         self.score += CLEAR_BONUS + spare;
-        let text = if spare > 0 { format!("Done! +{}", CLEAR_BONUS + spare) } else { format!("Cleared! +{CLEAR_BONUS}") };
+        let text = if spare > 0 { format!("Done! +{}", crate::ui::grouped(CLEAR_BONUS + spare)) } else { format!("Cleared! +{}", crate::ui::grouped(CLEAR_BONUS)) };
         self.fx.callout(text, ACCENT, 44.0);
         if let Some(level) = &self.level {
             self.rating = level.rating(self.shots);
@@ -979,7 +979,7 @@ impl Game {
         }
         if self.level.is_none() && !self.grid.has_colors() {
             self.score += CLEAR_BONUS;
-            self.fx.callout(format!("Board clear! +{CLEAR_BONUS}"), ACCENT, 40.0);
+            self.fx.callout(format!("Board clear! +{}", crate::ui::grouped(CLEAR_BONUS)), ACCENT, 40.0);
             self.update_difficulty();
             for _ in 0..5 {
                 self.add_row(audio);
