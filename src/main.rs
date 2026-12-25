@@ -19,6 +19,7 @@ mod levels;
 mod music;
 mod platform;
 mod render;
+mod resume;
 mod save;
 mod touch;
 mod ui;
@@ -28,6 +29,7 @@ use config::*;
 use game::{Game, Mode, Status};
 use macroquad::prelude::*;
 use render::{EndAction, LevelAction, MenuAction};
+use resume::Slot;
 use save::SaveData;
 use ui::Input;
 
@@ -42,6 +44,8 @@ enum Screen {
         /// The best score when this game started, to tell a new best from one
         /// that was already saved along the way.
         old_best: u32,
+        /// `shots` when the unfinished game was last written to disk.
+        kept: u32,
     },
 }
 
@@ -62,6 +66,33 @@ fn play(mode: Mode, save: &SaveData) -> Screen {
         new_best: false,
         paused: false,
         old_best: best_for(save, mode),
+        kept: 0,
+    }
+}
+
+/// Picks up the unfinished game of this mode if there is one, or starts afresh.
+fn play_or_resume(mode: Mode, save: &SaveData) -> Screen {
+    match resume::load(Slot::of(mode)).filter(|s| s.game.mode == mode) {
+        Some(s) => Screen::Play {
+            recorded: false,
+            new_best: false,
+            paused: false,
+            old_best: s.old_best,
+            kept: s.game.shots,
+            game: Box::new(s.game),
+        },
+        None => play(mode, save),
+    }
+}
+
+/// What the menus say about unfinished games.
+fn unfinished() -> render::Unfinished {
+    render::Unfinished {
+        endless: resume::load(Slot::Endless).map(|s| s.game.score),
+        level: resume::load(Slot::Level).and_then(|s| match s.game.mode {
+            Mode::Level(i) => Some(i),
+            Mode::Endless => None,
+        }),
     }
 }
 
@@ -176,6 +207,7 @@ async fn main() {
     let mut save = SaveData::load(levels::all().len());
     let mut audio = Audio::load(save.muted, save.music).await;
     let mut screen = Screen::Menu;
+    let mut waiting = unfinished();
     let mut gfx = gfx::Gfx::new();
     let mut cursor_locked = false;
     let mut tracker = touch::Tracker::default();
@@ -214,15 +246,15 @@ async fn main() {
         let mut want_lock = false;
         let mut next: Option<Screen> = None;
         match &mut screen {
-            Screen::Menu => match render::menu(&save, &input) {
+            Screen::Menu => match render::menu(&save, &waiting, &input) {
                 _ if esc && touch_mode() => platform::leave(),
                 Some(MenuAction::Endless) => {
                     audio.play(Sfx::Click);
-                    next = Some(play(Mode::Endless, &save));
+                    next = Some(play_or_resume(Mode::Endless, &save));
                 }
                 Some(MenuAction::Levels) => {
                     audio.play(Sfx::Click);
-                    next = Some(level_select_for(&save, None));
+                    next = Some(level_select_for(&save, waiting.level));
                 }
                 Some(MenuAction::Sound) => {
                     toggle_sound(&mut audio, &mut save);
@@ -236,10 +268,10 @@ async fn main() {
                 None => {}
             },
             Screen::LevelSelect { page } => {
-                match render::level_select(&save, *page, &input) {
+                match render::level_select(&save, &waiting, *page, &input) {
                     Some(LevelAction::Play(i)) => {
                         audio.play(Sfx::Click);
-                        next = Some(play(Mode::Level(i), &save));
+                        next = Some(play_or_resume(Mode::Level(i), &save));
                     }
                     Some(LevelAction::Page(p)) => {
                         audio.play(Sfx::Click);
@@ -252,7 +284,7 @@ async fn main() {
                     next = Some(Screen::Menu);
                 }
             }
-            Screen::Play { game, recorded, new_best, paused, old_best } => {
+            Screen::Play { game, recorded, new_best, paused, old_best, kept } => {
                 let mode = game.mode;
                 let unlocked = save.unlocked;
                 let back = move || match mode {
@@ -260,6 +292,7 @@ async fn main() {
                     Mode::Level(i) => Screen::LevelSelect { page: world_page(Some(i), unlocked) },
                 };
                 let playing = game.status == Status::Playing;
+                let was_paused = *paused;
                 if playing && !focused {
                     *paused = true; // Alt-Tab away pauses, so the click back can't fire a shot
                 }
@@ -278,8 +311,17 @@ async fn main() {
                         record(&mut save, game);
                     }
                 }
+                // Keep the unfinished game on disk: after each shot has landed,
+                // and on pausing, which is also what leaving the app does.
+                let shot_landed = game.shot.is_none() && game.shots != *kept;
+                let just_paused = *paused && !was_paused && game.shot.is_none() && game.shots > 0;
+                if game.status == Status::Playing && (shot_landed || just_paused) {
+                    *kept = game.shots;
+                    resume::store(game, *old_best);
+                }
                 if game.status != Status::Playing && !*recorded {
                     *recorded = true;
+                    resume::forget(Slot::of(game.mode));
                     record(&mut save, game);
                     let counts = game.mode == Mode::Endless || game.status == Status::Won;
                     *new_best = counts && game.score > *old_best;
@@ -293,6 +335,7 @@ async fn main() {
                         Some(render::PauseAction::Restart) => {
                             audio.play(Sfx::Click);
                             record(&mut save, game);
+                            resume::forget(Slot::of(game.mode));
                             next = Some(play(game.mode, &save));
                         }
                         Some(render::PauseAction::Sound) => {
@@ -305,6 +348,10 @@ async fn main() {
                         }
                         Some(render::PauseAction::Menu) => {
                             record(&mut save, game);
+                            // An Endless run waits for you; leaving a level gives it up.
+                            if matches!(game.mode, Mode::Level(_)) {
+                                resume::forget(Slot::Level);
+                            }
                             next = Some(back());
                         }
                         None => {}
@@ -334,6 +381,9 @@ async fn main() {
         }
         if let Some(s) = next {
             screen = s;
+            if !matches!(screen, Screen::Play { .. }) {
+                waiting = unfinished();
+            }
             want_lock = false;
         }
         // Re-applied every frame while locked so it follows window moves/resizes.

@@ -3,7 +3,7 @@
 //!   Android: the app's private storage (MainActivity.java sets XDG_DATA_HOME)
 //!   Others:  ~/.local/share/bubble_shooter/save.txt
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub struct SaveData {
     pub endless_best: u32,
@@ -16,13 +16,30 @@ pub struct SaveData {
     pub music: bool,
 }
 
-fn save_path() -> PathBuf {
+/// Where the game keeps its files.
+pub fn folder() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join("bubble_shooter").join("save.txt")
+    base.join("bubble_shooter")
+}
+
+fn save_path() -> PathBuf {
+    folder().join("save.txt")
+}
+
+/// Writes a new file and swaps it in, so being closed halfway through can't
+/// leave a damaged one. Best-effort: a failed write just isn't kept.
+pub fn write(path: &Path, text: &str) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
 }
 
 impl SaveData {
@@ -66,12 +83,7 @@ impl SaveData {
         s
     }
 
-    /// Best-effort: a failed write just means the score isn't kept.
     pub fn store(&self) {
-        let path = save_path();
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
         let bests: Vec<String> = self.level_best.iter().map(|b| b.to_string()).collect();
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
         let text = format!(
@@ -83,11 +95,6 @@ impl SaveData {
             self.muted as u8,
             self.music as u8
         );
-        // Write a new file and swap it in, so being closed halfway through
-        // can't leave a damaged save.
-        let tmp = path.with_extension("tmp");
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        }
+        write(&save_path(), &text);
     }
 }

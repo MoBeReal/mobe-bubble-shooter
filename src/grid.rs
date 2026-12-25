@@ -19,7 +19,34 @@ pub enum Cell {
     Bomb,
 }
 
+const COLOURS: &str = "RGBYPO";
+
 impl Cell {
+    /// Reads a board letter, as listed in assets/levels.txt.
+    pub fn from_char(ch: char) -> Option<Self> {
+        let colour = |c: char| COLOURS.find(c).map(|k| k as u8);
+        Some(match ch {
+            '.' => Cell::Empty,
+            '#' => Cell::Stone,
+            '*' => Cell::Star,
+            '@' => Cell::Bomb,
+            c if c.is_ascii_lowercase() => Cell::Ice(colour(c.to_ascii_uppercase())?),
+            c => Cell::Color(colour(c)?),
+        })
+    }
+
+    pub fn to_char(self) -> char {
+        let colour = |k: u8| COLOURS.as_bytes()[k as usize] as char;
+        match self {
+            Cell::Empty => '.',
+            Cell::Stone => '#',
+            Cell::Star => '*',
+            Cell::Bomb => '@',
+            Cell::Ice(k) => colour(k).to_ascii_lowercase(),
+            Cell::Color(k) => colour(k),
+        }
+    }
+
     pub fn occupied(self) -> bool {
         self != Cell::Empty
     }
@@ -59,23 +86,7 @@ impl Grid {
                 ));
             }
             for (c, ch) in chars.into_iter().enumerate() {
-                const COLOURS: &str = "RGBYPO";
-                g.cells[r][c] = match ch {
-                    '.' => Cell::Empty,
-                    '#' => Cell::Stone,
-                    '*' => Cell::Star,
-                    '@' => Cell::Bomb,
-                    c if c.is_ascii_lowercase() && COLOURS.contains(c.to_ascii_uppercase()) => {
-                        Cell::Ice(COLOURS.find(c.to_ascii_uppercase()).unwrap() as u8)
-                    }
-                    'R' => Cell::Color(0),
-                    'G' => Cell::Color(1),
-                    'B' => Cell::Color(2),
-                    'Y' => Cell::Color(3),
-                    'P' => Cell::Color(4),
-                    'O' => Cell::Color(5),
-                    other => return Err(format!("unknown cell '{other}' in row {r}")),
-                };
+                g.cells[r][c] = Cell::from_char(ch).ok_or_else(|| format!("unknown cell '{ch}' in row {r}"))?;
             }
         }
         Ok(g)

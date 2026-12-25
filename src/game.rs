@@ -830,7 +830,7 @@ impl Game {
     }
 
     /// Endless mode gets harder as the score climbs.
-    fn update_difficulty(&mut self) {
+    pub fn update_difficulty(&mut self) {
         if self.mode != Mode::Endless {
             return;
         }

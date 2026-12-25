@@ -655,6 +655,13 @@ fn pause_panel(save: &SaveData, input: &Input) -> Option<PauseAction> {
 
 // ----- Menus ---------------------------------------------------------------------
 
+/// Unfinished games waiting to be continued.
+pub struct Unfinished {
+    /// The score of the Endless game.
+    pub endless: Option<u32>,
+    pub level: Option<usize>,
+}
+
 pub enum MenuAction {
     Endless,
     Levels,
@@ -663,7 +670,7 @@ pub enum MenuAction {
     Quit,
 }
 
-pub fn menu(save: &SaveData, input: &Input) -> Option<MenuAction> {
+pub fn menu(save: &SaveData, waiting: &Unfinished, input: &Input) -> Option<MenuAction> {
     let t = get_time() as f32;
     draw_background(t);
 
@@ -690,10 +697,10 @@ pub fn menu(save: &SaveData, input: &Input) -> Option<MenuAction> {
         }
     }
 
-    placed(0.4, input, |input| menu_buttons(save, t, input))
+    placed(0.4, input, |input| menu_buttons(save, waiting, t, input))
 }
 
-fn menu_buttons(save: &SaveData, t: f32, input: &Input) -> Option<MenuAction> {
+fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) -> Option<MenuAction> {
     let bob = (t * 1.8).sin() * 3.0;
     gfx::glow(vec2(VW / 2.0, 238.0 + bob), 190.0, Color::new(0.45, 0.6, 1.0, 0.16));
     ui::text_shadowed("Bubble Shooter", VW / 2.0, 255.0 + bob, 54.0, 1.0, WHITE);
@@ -703,10 +710,14 @@ fn menu_buttons(save: &SaveData, t: f32, input: &Input) -> Option<MenuAction> {
     let x = VW / 2.0 - w / 2.0;
     let sub = Color::new(1.0, 1.0, 1.0, 0.5);
     let mut action = None;
-    if ui::button(Rect::new(x, 320.0, w, 56.0), "Endless", 26.0, input, true) {
+    if ui::button(Rect::new(x, 320.0, w, 56.0), if waiting.endless.is_some() { "Continue Endless" } else { "Endless" }, 26.0, input, true) {
         action = Some(MenuAction::Endless);
     }
-    ui::text_centered(&format!("Best {}", save.endless_best), VW / 2.0, 395.0, 14.0, sub);
+    let best = match waiting.endless {
+        Some(score) => format!("Score {score}  -  Best {}", save.endless_best),
+        None => format!("Best {}", save.endless_best),
+    };
+    ui::text_centered(&best, VW / 2.0, 395.0, 14.0, sub);
     if ui::button(Rect::new(x, 406.0, w, 56.0), "Levels", 26.0, input, true) {
         action = Some(MenuAction::Levels);
     }
@@ -737,12 +748,12 @@ pub enum LevelAction {
 }
 
 /// One page per world: ten level tiles with their stars, plus page arrows.
-pub fn level_select(save: &SaveData, page: usize, input: &Input) -> Option<LevelAction> {
+pub fn level_select(save: &SaveData, waiting: &Unfinished, page: usize, input: &Input) -> Option<LevelAction> {
     draw_background(get_time() as f32);
-    placed(0.4, input, |input| level_page(save, page, input))
+    placed(0.4, input, |input| level_page(save, waiting, page, input))
 }
 
-fn level_page(save: &SaveData, page: usize, input: &Input) -> Option<LevelAction> {
+fn level_page(save: &SaveData, waiting: &Unfinished, page: usize, input: &Input) -> Option<LevelAction> {
     let worlds = levels::worlds();
     let world = &worlds[page];
     let all = levels::all();
@@ -780,7 +791,9 @@ fn level_page(save: &SaveData, page: usize, input: &Input) -> Option<LevelAction
         let fg = if open { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.28) };
         ui::text_shadowed(&levels::label(i), cx, r.y + 34.0, 26.0, 1.0, fg);
         ui::text_centered(&level.name, cx, r.y + 54.0, 13.0, with_alpha(fg, 0.85));
-        if open {
+        if waiting.level == Some(i) {
+            ui::text_centered("Continue", cx, r.y + 81.0, 15.0, ACCENT);
+        } else if open {
             draw_rating(vec2(cx, r.y + 76.0), 8.0, save.level_stars[i], [1.0; 3]);
         } else {
             ui::text_centered("Locked", cx, r.y + 80.0, 12.0, Color::new(1.0, 1.0, 1.0, 0.28));

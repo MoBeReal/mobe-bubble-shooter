@@ -47,12 +47,14 @@ While you're playing, the mouse cursor is kept inside the game window so the aim
 | Pause button, or Back | Pause; Back again resumes |
 | Back on the main menu | Leave the game |
 
-Leaving the app for any reason pauses the game. If Android closes the app while it's in the background, saved progress is kept but the game in progress is not.
+Leaving the app for any reason pauses the game. If Android closes the app while it's in the background, your game is still there next time.
 
 ## Modes
 
 - **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and stones start appearing in new rows after 5,000. Clearing the board gives +1,000 and a fresh set of rows.
 - **Levels**: 40 hand-made levels in four worlds (Basics, Stars, Ice and Fire, Pressure). Each world introduces a new idea and ends with a harder board. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one.
+
+An unfinished game is kept if you close the game: choose Endless, or the same level, to carry on. Quitting an Endless game to the menu keeps it too, while quitting a level gives it up.
 
 ## Scoring
 
@@ -103,6 +105,7 @@ Clearing 8 or more bubbles with one shot earns a special as your next bubble. Th
 | `src/levels.rs` | Loads and checks `assets/levels.txt` (worlds, goals, limits, par) |
 | `src/bot.rs` | Automated test player and balance reports (test builds only) |
 | `src/save.rs` | Best scores, unlocked levels and the sound and music settings |
+| `src/resume.rs` | Unfinished games, kept so they can be continued |
 | `src/ui.rs` | Crisp text at any window size, buttons, input |
 
 ### Building for Android
@@ -168,7 +171,7 @@ Tuning starts in `gfx.rs`: bloom threshold (`BRIGHT`), `bloom_amount`, vignette 
 - Android: the app's private storage, removed if you uninstall the app
 - macOS/Linux: `~/.local/share/bubble_shooter/save.txt`
 
-Delete it to reset progress.
+Delete it to reset progress. Unfinished games are in `endless.txt` and `level.txt` next to it.
 
 ### Linux note
 

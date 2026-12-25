@@ -1,0 +1,186 @@
+//! Unfinished games, kept next to the save file so closing the game (or
+//! Android closing it in the background) doesn't lose them. There's one slot
+//! for each way to play, and the file is rewritten after every shot.
+
+use crate::config::*;
+use crate::game::{Ammo, Game, Mode, Status};
+use crate::grid::{Cell, Grid};
+use crate::levels;
+use crate::save;
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Slot {
+    Endless,
+    Level,
+}
+
+impl Slot {
+    pub fn of(mode: Mode) -> Self {
+        match mode {
+            Mode::Endless => Slot::Endless,
+            Mode::Level(_) => Slot::Level,
+        }
+    }
+
+    fn path(self) -> PathBuf {
+        save::folder().join(match self {
+            Slot::Endless => "endless.txt",
+            Slot::Level => "level.txt",
+        })
+    }
+}
+
+/// An unfinished game and the best score from before it started.
+pub struct Saved {
+    pub game: Game,
+    pub old_best: u32,
+}
+
+pub fn store(game: &Game, old_best: u32) {
+    save::write(&Slot::of(game.mode).path(), &to_text(game, old_best));
+}
+
+pub fn forget(slot: Slot) {
+    let _ = std::fs::remove_file(slot.path());
+}
+
+/// The unfinished game in `slot`, unless there is none or it can't be read.
+pub fn load(slot: Slot) -> Option<Saved> {
+    let saved = from_text(&std::fs::read_to_string(slot.path()).ok()?)?;
+    (Slot::of(saved.game.mode) == slot).then_some(saved)
+}
+
+// ----- Text format -----------------------------------------------------------
+
+fn ammo_text(a: Ammo) -> String {
+    match a {
+        Ammo::Color(k) => format!("color {k}"),
+        Ammo::Paint(k) => format!("paint {k}"),
+        Ammo::Bomb => "bomb".into(),
+        Ammo::Rainbow => "rainbow".into(),
+    }
+}
+
+fn parse_ammo(s: &str) -> Option<Ammo> {
+    let color = |k: &str| k.parse::<u8>().ok().filter(|&k| (k as usize) < MAX_COLORS);
+    match s.split_once(' ') {
+        Some(("color", k)) => Some(Ammo::Color(color(k)?)),
+        Some(("paint", k)) => Some(Ammo::Paint(color(k)?)),
+        None if s == "bomb" => Some(Ammo::Bomb),
+        None if s == "rainbow" => Some(Ammo::Rainbow),
+        _ => None,
+    }
+}
+
+fn to_text(g: &Game, old_best: u32) -> String {
+    let mode = match g.mode {
+        Mode::Endless => "endless".to_string(),
+        // The name guards against a new version having changed the level list.
+        Mode::Level(i) => format!("level {i} {}", levels::all()[i].name),
+    };
+    let mut out = format!(
+        "mode={mode}\nold_best={old_best}\nscore={}\nmisses={}\nstreak={}\nshots={}\nstars_freed={}\ndrop_clock={}\ncurrent={}\nnext={}\nparity={}\n",
+        g.score,
+        g.misses,
+        g.streak,
+        g.shots,
+        g.stars_freed,
+        g.drop_clock,
+        ammo_text(g.current),
+        ammo_text(g.next),
+        g.grid.parity,
+    );
+    if let Some(n) = g.shots_left {
+        out += &format!("shots_left={n}\n");
+    }
+    for r in 0..DEATH_ROW {
+        let row: String = (0..g.grid.row_len(r)).map(|c| g.grid.cells[r][c].to_char()).collect();
+        out += &format!("row={row}\n");
+    }
+    out
+}
+
+fn from_text(text: &str) -> Option<Saved> {
+    let field = |key: &str| text.lines().find_map(|l| l.split_once('=').filter(|(k, _)| *k == key)).map(|(_, v)| v);
+    let number = |key: &str| field(key)?.parse::<u32>().ok();
+
+    let mode = match field("mode")? {
+        "endless" => Mode::Endless,
+        other => {
+            let (i, name) = other.strip_prefix("level ")?.split_once(' ')?;
+            let i: usize = i.parse().ok()?;
+            if levels::all().get(i)?.name != name {
+                return None;
+            }
+            Mode::Level(i)
+        }
+    };
+    let mut game = Game::new(mode);
+    game.score = number("score")?;
+    game.misses = number("misses")?;
+    game.streak = number("streak")?;
+    game.shots = number("shots")?;
+    game.stars_freed = number("stars_freed")? as usize;
+    game.drop_clock = field("drop_clock")?.parse::<f32>().ok().filter(|t| t.is_finite())?;
+    game.current = parse_ammo(field("current")?)?;
+    game.next = parse_ammo(field("next")?)?;
+    if game.shots_left.is_some() {
+        game.shots_left = Some(number("shots_left").filter(|&n| n > 0)?);
+    }
+
+    let mut grid = Grid::empty();
+    grid.parity = (number("parity")? % 2) as usize;
+    let rows: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("row=")).collect();
+    if rows.len() != DEATH_ROW {
+        return None;
+    }
+    for (r, row) in rows.into_iter().enumerate() {
+        let cells: Vec<Cell> = row.chars().map(Cell::from_char).collect::<Option<_>>()?;
+        if cells.len() != grid.row_len(r) {
+            return None;
+        }
+        grid.cells[r][..cells.len()].copy_from_slice(&cells);
+    }
+    game.grid = grid;
+    game.update_difficulty();
+    let playable = game.status == Status::Playing && game.grid.has_colors() && game.grid.floating().is_empty();
+    playable.then_some(Saved { game, old_best: number("old_best")? })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::Audio;
+
+    #[test]
+    fn a_game_survives_being_written_and_read() {
+        for mode in [Mode::Endless, Mode::Level(4), Mode::Level(36)] {
+            let mut g = Game::new(mode);
+            for i in 0..5 {
+                g.shoot_instant(1.0 + i as f32 * 0.25, &Audio::silent());
+            }
+            g.next = Ammo::Paint(2);
+            g.drop_clock = 3.5;
+            assert_eq!(g.status, Status::Playing);
+            let back = from_text(&to_text(&g, 77)).expect("readable");
+            assert_eq!(back.old_best, 77);
+            let b = back.game;
+            assert_eq!((b.mode, b.score, b.misses, b.streak, b.shots), (g.mode, g.score, g.misses, g.streak, g.shots));
+            assert_eq!((b.current, b.next, b.shots_left, b.drop_clock), (g.current, g.next, g.shots_left, g.drop_clock));
+            assert_eq!((b.goal, b.stars_total, b.stars_freed), (g.goal, g.stars_total, g.stars_freed));
+            assert!(b.grid.cells == g.grid.cells && b.grid.parity == g.grid.parity);
+        }
+    }
+
+    #[test]
+    fn damaged_files_are_ignored() {
+        let good = to_text(&Game::new(Mode::Level(0)), 0);
+        assert!(from_text(&good).is_some());
+        assert!(from_text("").is_none());
+        assert!(from_text(&good[..good.len() / 2]).is_none());
+        assert!(from_text(&good.replace("Warm-up", "Renamed")).is_none());
+        assert!(from_text(&good.replace("current=color", "current=colour")).is_none());
+        assert!(from_text(&good.replacen("row=R", "row=?", 1)).is_none());
+    }
+}
