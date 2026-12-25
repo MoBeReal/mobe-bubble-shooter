@@ -100,7 +100,8 @@ fn play_or_resume(mode: Mode, save: &SaveData) -> Screen {
             recorded: false,
             new_best: false,
             paused: mode == Mode::Rush, // so its clock waits until you're ready
-            old_best: s.old_best,
+            // A level's or daily's can't have changed since. (Version 0.7 kept a score here.)
+            old_best: if matches!(mode, Mode::Level(_) | Mode::Daily(_)) { best_for(save, mode) } else { s.old_best },
             kept: s.game.shots,
             game: Box::new(s.game),
         },
@@ -122,14 +123,14 @@ fn unfinished() -> render::Unfinished {
     }
 }
 
-/// The best score for this way to play, or for a daily challenge, the fewest
-/// shots it was won in (0 = not won yet).
+/// The best score for this way to play, or for a level or a daily challenge,
+/// the fewest shots it was won in (0 = none yet).
 fn best_for(save: &SaveData, mode: Mode) -> u32 {
     match mode {
         Mode::Endless => save.endless_best,
         Mode::Relaxed => 0,
         Mode::Rush => save.rush_best,
-        Mode::Level(i) => save.level_best[i],
+        Mode::Level(i) => save.level_shots[i],
         Mode::Daily(day) if day == save.daily_day => save.daily_shots,
         Mode::Daily(_) => 0,
     }
@@ -143,7 +144,7 @@ fn near_miss(g: &Game, best: u32) -> Option<String> {
             let n = best.saturating_sub(g.score);
             (n > 0 && n <= g.score).then(|| format!("{} point{} short of your best", ui::grouped(n), s(n)))
         }
-        Mode::Daily(_) if g.status == Status::Won && best > 0 => {
+        Mode::Level(_) | Mode::Daily(_) if g.status == Status::Won && best > 0 => {
             let n = g.shots.saturating_sub(best);
             (n > 0).then(|| format!("Your best is {best} shot{}", s(best)))
         }
@@ -206,17 +207,16 @@ fn count_abandoned(save: &mut SaveData, g: &Game) {
     }
 }
 
-/// Stores a game's results so far.
-fn record(save: &mut SaveData, g: &Game) {
+/// Stores a game's results so far. Returns whether it's a level's best win yet.
+fn record(save: &mut SaveData, g: &Game) -> bool {
+    let mut better = false;
     match g.mode {
         Mode::Endless => save.endless_best = save.endless_best.max(g.score),
         Mode::Relaxed => {}
         Mode::Rush => save.rush_best = save.rush_best.max(g.score),
         Mode::Level(i) => {
             if g.status == Status::Won {
-                save.unlocked = save.unlocked.max(i + 2).min(levels::all().len());
-                save.level_stars[i] = save.level_stars[i].max(g.rating);
-                save.level_best[i] = save.level_best[i].max(g.score);
+                better = save.level_won(i, g.shots, g.score, g.rating);
             }
         }
         Mode::Daily(day) => {
@@ -226,6 +226,7 @@ fn record(save: &mut SaveData, g: &Game) {
         }
     }
     save.store();
+    better
 }
 
 fn window_conf() -> Conf {
@@ -503,7 +504,7 @@ async fn main() {
                     *recorded = true;
                     resume::forget(Slot::of(game.mode));
                     save.totals.add(game.tally);
-                    record(&mut save, game);
+                    let best_win = record(&mut save, game);
                     if let Mode::Level(i) = game.mode {
                         let before = if losses.0 == i { losses.1 } else { 0 };
                         losses = (i, if game.status == Status::Lost { before + 1 } else { 0 });
@@ -512,6 +513,7 @@ async fn main() {
                     // There's no best kept for an older daily to compare with.
                     let old_daily = matches!(game.mode, Mode::Daily(day) if day != save.daily_day);
                     let better = match game.mode {
+                        Mode::Level(_) => best_win,
                         Mode::Daily(_) => *old_best == 0 || game.shots < *old_best,
                         _ => game.score > *old_best,
                     };

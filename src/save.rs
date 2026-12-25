@@ -13,6 +13,9 @@ pub struct SaveData {
     /// Number of levels the player may pick (always at least 1).
     pub unlocked: usize,
     pub level_best: Vec<u32>,
+    /// Fewest shots each level was won in (0 = not known: not won, or won
+    /// before version 0.8, which didn't keep it).
+    pub level_shots: Vec<u32>,
     /// Best star rating (0-3) per level.
     pub level_stars: Vec<u8>,
     /// The last daily challenge beaten (days since 1970; 0 = none yet), with
@@ -79,6 +82,7 @@ impl SaveData {
             rush_best: 0,
             unlocked: 1,
             level_best: vec![0; levels],
+            level_shots: vec![0; levels],
             level_stars: vec![0; levels],
             daily_day: 0,
             daily_shots: 0,
@@ -155,6 +159,11 @@ impl SaveData {
                         s.level_stars[i] = v.trim().parse::<u8>().unwrap_or(0).min(3);
                     }
                 }
+                "level_shots" => {
+                    for (i, v) in value.split(',').enumerate().take(levels) {
+                        s.level_shots[i] = v.trim().parse().unwrap_or(0);
+                    }
+                }
                 "level_best" => {
                     for (i, v) in value.split(',').enumerate().take(levels) {
                         s.level_best[i] = v.trim().parse().unwrap_or(0);
@@ -169,6 +178,20 @@ impl SaveData {
         }
         s.unlocked = s.unlocked.clamp(1, levels.max(1));
         s
+    }
+
+    /// Notes a level won. Returns whether it's the best result there so far.
+    pub fn level_won(&mut self, i: usize, shots: u32, score: u32, stars: u8) -> bool {
+        let better = match self.level_shots[i] {
+            // An earlier win without a count of its shots: go by the stars.
+            0 => stars > self.level_stars[i],
+            fewest => shots < fewest,
+        };
+        self.level_stars[i] = self.level_stars[i].max(stars);
+        self.level_best[i] = self.level_best[i].max(score);
+        self.level_shots[i] = if self.level_shots[i] == 0 { shots } else { self.level_shots[i].min(shots) };
+        self.unlocked = self.unlocked.max(i + 2).min(self.level_best.len());
+        better
     }
 
     /// Stars earned on `day`'s daily challenge, if it was beaten lately.
@@ -205,16 +228,18 @@ impl SaveData {
     }
 
     pub fn store(&self) {
+        let fewest: Vec<String> = self.level_shots.iter().map(|n| n.to_string()).collect();
         let bests: Vec<String> = self.level_best.iter().map(|b| b.to_string()).collect();
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
         let log: Vec<String> = self.daily_log.iter().map(|(day, stars)| format!("{day}:{stars}")).collect();
         let text = format!(
-            "endless_best={}\nrush_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{},{}\ndaily_log={}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nsound_level={}\nmusic_level={}\n",
+            "endless_best={}\nrush_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\nlevel_shots={}\ndaily={},{},{},{},{},{}\ndaily_log={}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nsound_level={}\nmusic_level={}\n",
             self.endless_best,
             self.rush_best,
             self.unlocked,
             bests.join(","),
             stars.join(","),
+            fewest.join(","),
             self.daily_day,
             self.daily_shots,
             self.daily_best,
@@ -247,6 +272,19 @@ mod tests {
             assert!(!whole(damaged), "{damaged:?}");
             assert!((1..=2).contains(&SaveData::parse(damaged, 2).unlocked));
         }
+    }
+
+    #[test]
+    fn a_level_keeps_its_fewest_shots() {
+        let mut s = SaveData::new(3);
+        assert!(s.level_won(0, 12, 900, 2));
+        assert!(!s.level_won(0, 12, 2000, 2) && !s.level_won(0, 15, 100, 1));
+        assert!(s.level_won(0, 9, 100, 3));
+        assert_eq!((s.level_shots[0], s.level_best[0], s.level_stars[0], s.unlocked), (9, 2000, 3, 2));
+        // Won in an older version, which only kept the stars.
+        s.level_stars[1] = 3;
+        assert!(!s.level_won(1, 20, 100, 2), "worse than it was");
+        assert_eq!((s.level_shots[1], s.level_stars[1]), (20, 3));
     }
 
     #[test]

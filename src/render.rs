@@ -636,8 +636,8 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     let line = match g.mode {
         Mode::Relaxed => String::new(),
         _ if best == 0 => String::new(),
-        // A daily challenge is about the fewest shots.
-        Mode::Daily(_) => format!("Best {best} shot{}", if best == 1 { "" } else { "s" }),
+        // Stars are about the fewest shots.
+        Mode::Level(_) | Mode::Daily(_) => format!("Best {best} shot{}", if best == 1 { "" } else { "s" }),
         _ => format!("Best {}", ui::grouped(best.max(g.score))),
     };
     if !line.is_empty() {
