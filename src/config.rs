@@ -125,6 +125,8 @@ pub const SPECIAL_THRESHOLD: usize = 8;
 /// Small chance that any dealt bubble is a special.
 pub const SPECIAL_CHANCE: f32 = 0.03;
 pub const CLEAR_BONUS: u32 = 1000;
+/// How long a game of Rush lasts, in seconds.
+pub const RUSH_TIME: f32 = 120.0;
 /// Losing a level this many times in a row offers to skip it.
 pub const LOSSES_TO_SKIP: u32 = 3;
 /// How Endless changes as the score climbs. Announced when it's reached.

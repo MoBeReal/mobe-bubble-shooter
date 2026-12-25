@@ -256,6 +256,7 @@ fn sky_of(g: &Game) -> Color {
     match (g.mode, &g.level) {
         (Mode::Level(_), Some(level)) => world_sky(level.world),
         (Mode::Daily(_), _) => Color::new(0.2, 0.14, 0.23, 1.0), // plum
+        (Mode::Rush, _) => Color::new(0.27, 0.15, 0.08, 1.0),    // ember orange
         (Mode::Relaxed, _) => Color::new(0.1, 0.18, 0.24, 1.0),  // soft sea blue
         _ => SKY,
     }
@@ -595,6 +596,10 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
     let (label, goal) = match g.mode {
         Mode::Endless => ("Endless".to_string(), String::new()),
         Mode::Relaxed => ("Relaxed".to_string(), String::new()),
+        Mode::Rush => {
+            let left = g.time_left.unwrap_or(0.0).ceil() as u32;
+            ("Rush".to_string(), format!("{}:{:02}", left / 60, left % 60))
+        }
         Mode::Level(_) | Mode::Daily(_) => {
             let name = match (&g.level, g.mode) {
                 (Some(l), Mode::Level(i)) => format!("{}  {}", levels::label(i), l.name),
@@ -610,7 +615,11 @@ fn draw_hud(g: &Game, best: u32, warn: bool) {
         }
     };
     ui::text_centered(&label, VW / 2.0, 23.0, 16.0, Color::new(1.0, 1.0, 1.0, 0.8));
-    if !goal.is_empty() {
+    if g.mode == Mode::Rush {
+        // The clock is what matters here: large, and red for the last seconds.
+        let hurry = g.time_left.is_some_and(|t| t <= 10.0);
+        ui::text_shadowed(&goal, VW / 2.0, 47.0, 25.0, 1.0, if hurry { Color::new(1.0, 0.4, 0.35, 1.0) } else { ACCENT });
+    } else if !goal.is_empty() {
         if g.goal == Goal::Stars {
             let w = ui::text_width(&goal, 14.0);
             draw_star(vec2(VW / 2.0 - w / 2.0 - 10.0, 40.0), 7.0, ACCENT, 0.0);
@@ -749,6 +758,7 @@ fn end_panel(g: &Game, new_best: bool, can_skip: bool, age: f32, fade: f32, inpu
         (Status::Won, Mode::Daily(_), _) => ("Daily done!", ACCENT),
         (Status::Won, _, _) => ("Level complete!", ACCENT),
         (_, Mode::Endless, _) => ("Game over", WHITE),
+        (_, _, Some(crate::game::Loss::OutOfTime)) => ("Time's up!", ACCENT),
         (_, _, Some(crate::game::Loss::OutOfShots)) => ("Out of shots!", WHITE),
         _ => ("Out of room!", WHITE),
     };
@@ -792,7 +802,7 @@ fn end_panel(g: &Game, new_best: bool, can_skip: bool, age: f32, fade: f32, inpu
         if ui::button(b1, "Next level", 22.0, input, true) || enter {
             return Some(EndAction::Next);
         }
-    } else if ui::button(b1, if won { "Play again" } else { "Try again" }, 22.0, input, true) || enter {
+    } else if ui::button(b1, if won || g.mode == Mode::Rush { "Play again" } else { "Try again" }, 22.0, input, true) || enter {
         return Some(EndAction::Retry);
     }
     // Menu shares its row with another go after a win, or with Skip.
@@ -919,6 +929,7 @@ pub struct Unfinished {
     /// The score of the Endless game.
     pub endless: Option<u32>,
     pub relaxed: bool,
+    pub rush: bool,
     pub level: Option<usize>,
     /// Today's daily challenge.
     pub daily: bool,
@@ -927,6 +938,7 @@ pub struct Unfinished {
 pub enum MenuAction {
     Endless,
     Relaxed,
+    Rush,
     Levels,
     Daily,
     Records,
@@ -1002,18 +1014,28 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
     );
     let today = daily::today();
     let done = save.daily_day == today;
-    if ui::button(Rect::new(x, 434.0, w, 50.0), if waiting.daily { "Continue daily" } else { "Daily challenge" }, 24.0, input, true) {
+    if ui::button(Rect::new(x, 434.0, half, 50.0), "Daily", 22.0, input, true) {
         action = Some(MenuAction::Daily);
     }
-    let mut note = if done {
-        format!("Done in {} shot{}  -  next in {} h", save.daily_shots, if save.daily_shots == 1 { "" } else { "s" }, daily::hours_left())
+    let note = if waiting.daily {
+        "Continue".to_string()
+    } else if done {
+        format!("Done! Next in {} h", daily::hours_left())
+    } else if save.streak(today) > 1 {
+        format!("{}-day streak", save.streak(today))
     } else {
-        "One new board every day".to_string()
+        "New every day".to_string()
     };
-    if save.streak(today) > 1 {
-        note = format!("{}-day streak  -  {}", save.streak(today), if done { format!("next in {} h", daily::hours_left()) } else { "keep it going".into() });
+    ui::text_centered(&note, x + half / 2.0, 501.0, 14.0, if done || waiting.daily { with_alpha(ACCENT, 0.8) } else { sub });
+    if ui::button(Rect::new(right, 434.0, half, 50.0), "Rush", 22.0, input, true) {
+        action = Some(MenuAction::Rush);
     }
-    ui::text_centered(&note, VW / 2.0, 501.0, 14.0, if done { with_alpha(ACCENT, 0.8) } else { sub });
+    let (note, color) = match (waiting.rush, save.rush_best) {
+        (true, _) => ("Continue".to_string(), with_alpha(ACCENT, 0.8)),
+        (_, 0) => ("Beat the clock".to_string(), sub),
+        (_, best) => (format!("Best {}", ui::grouped(best)), sub),
+    };
+    ui::text_centered(&note, right + half / 2.0, 501.0, 14.0, color);
     if ui::button(Rect::new(x, 524.0, half, 46.0), "Settings", 17.0, input, true) {
         action = Some(MenuAction::Settings);
     }
@@ -1046,6 +1068,7 @@ fn records_page(save: &SaveData, input: &Input) -> Option<RecordsAction> {
     let t = save.totals;
     let best = [
         ("Endless best", ui::grouped(save.endless_best)),
+        ("Rush best", ui::grouped(save.rush_best)),
         ("Levels beaten", format!("{beaten} / {count}")),
         ("Stars", format!("{stars} / {}", count * 3)),
         ("Daily streak", days(save.streak(daily::today()))),

@@ -14,6 +14,7 @@ use std::path::PathBuf;
 pub enum Slot {
     Endless,
     Relaxed,
+    Rush,
     Level,
     Daily,
 }
@@ -23,6 +24,7 @@ impl Slot {
         match mode {
             Mode::Endless => Slot::Endless,
             Mode::Relaxed => Slot::Relaxed,
+            Mode::Rush => Slot::Rush,
             Mode::Level(_) => Slot::Level,
             Mode::Daily(_) => Slot::Daily,
         }
@@ -32,6 +34,7 @@ impl Slot {
         save::folder().join(match self {
             Slot::Endless => "endless.txt",
             Slot::Relaxed => "relaxed.txt",
+            Slot::Rush => "rush.txt",
             Slot::Level => "level.txt",
             Slot::Daily => "daily.txt",
         })
@@ -84,6 +87,7 @@ fn to_text(g: &Game, old_best: u32) -> String {
     let mode = match g.mode {
         Mode::Endless => "endless".to_string(),
         Mode::Relaxed => "relaxed".to_string(),
+        Mode::Rush => "rush".to_string(),
         // The name guards against a new version having changed the level list.
         Mode::Level(i) => format!("level {i} {}", levels::all()[i].name),
         Mode::Daily(day) => format!("daily {day}"),
@@ -105,6 +109,9 @@ fn to_text(g: &Game, old_best: u32) -> String {
     if let Some(n) = g.shots_left {
         out += &format!("shots_left={n}\n");
     }
+    if let Some(t) = g.time_left {
+        out += &format!("time_left={t}\n");
+    }
     for r in 0..DEATH_ROW {
         let row: String = (0..g.grid.row_len(r)).map(|c| g.grid.cells[r][c].to_char()).collect();
         out += &format!("row={row}\n");
@@ -119,6 +126,7 @@ fn from_text(text: &str) -> Option<Saved> {
     let mode = match field("mode")? {
         "endless" => Mode::Endless,
         "relaxed" => Mode::Relaxed,
+        "rush" => Mode::Rush,
         other if other.starts_with("daily ") => Mode::Daily(other[6..].parse().ok().filter(|&d| d < 100_000)?),
         other => {
             let (i, name) = other.strip_prefix("level ")?.split_once(' ')?;
@@ -142,6 +150,10 @@ fn from_text(text: &str) -> Option<Saved> {
     game.next = parse_ammo(field("next")?)?;
     if game.shots_left.is_some() {
         game.shots_left = Some(number("shots_left").filter(|&n| n > 0)?);
+    }
+
+    if game.time_left.is_some() {
+        game.time_left = Some(field("time_left")?.parse().ok().filter(|t| (0.0..=RUSH_TIME).contains(t))?);
     }
 
     let mut grid = Grid::empty();
@@ -172,7 +184,7 @@ mod tests {
 
     #[test]
     fn a_game_survives_being_written_and_read() {
-        for mode in [Mode::Endless, Mode::Relaxed, Mode::Level(4), Mode::Level(36), Mode::Level(42), Mode::Daily(20_812)] {
+        for mode in [Mode::Endless, Mode::Relaxed, Mode::Rush, Mode::Level(4), Mode::Level(36), Mode::Level(42), Mode::Daily(20_812)] {
             let mut g = Game::new(mode);
             for i in 0..5 {
                 g.shoot_instant(1.0 + i as f32 * 0.25, &Audio::silent());
@@ -197,7 +209,7 @@ mod tests {
     #[test]
     fn random_play_never_breaks_the_rules() {
         let modes = (0..levels::all().len()).map(Mode::Level);
-        let modes = modes.chain((0..14).map(|d| Mode::Daily(20_800 + d))).chain([Mode::Endless, Mode::Relaxed].repeat(40));
+        let modes = modes.chain((0..14).map(|d| Mode::Daily(20_800 + d))).chain([Mode::Endless, Mode::Relaxed, Mode::Rush].repeat(30));
         for (seed, mode) in modes.enumerate() {
             let luck = Dice::new(seed as u64);
             // Fixed seeds, so a failure happens again on the next run.

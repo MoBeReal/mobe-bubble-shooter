@@ -181,22 +181,24 @@ mod tests {
         }
     }
 
-    /// How long Endless lasts and how much it scores.
+    /// How long Endless and Rush last and how much they score.
     ///   cargo test --release endless_report -- --ignored --nocapture
     #[test]
     #[ignore]
     fn endless_report() {
         std::thread::scope(|s| {
             for (name, skill) in [("strong", STRONG), ("casual", CASUAL)] {
-                s.spawn(move || {
-                    let runs: Vec<RunResult> = (0..24).map(|k| play(Mode::Endless, 300 + k * 17, skill)).collect();
-                    let pick = |f: fn(&RunResult) -> u32| {
-                        let mut v: Vec<u32> = runs.iter().map(f).collect();
-                        v.sort();
-                        (v[v.len() / 4], v[v.len() / 2], v[v.len() * 3 / 4])
-                    };
-                    println!("{name}: shots (quartiles) {:?}  score {:?}", pick(|r| r.shots), pick(|r| r.score));
-                });
+                for mode in [Mode::Endless, Mode::Rush] {
+                    s.spawn(move || {
+                        let runs: Vec<RunResult> = (0..24).map(|k| play(mode, 300 + k * 17, skill)).collect();
+                        let pick = |f: fn(&RunResult) -> u32| {
+                            let mut v: Vec<u32> = runs.iter().map(f).collect();
+                            v.sort();
+                            (v[v.len() / 4], v[v.len() / 2], v[v.len() * 3 / 4])
+                        };
+                        println!("{mode:?}, {name}: shots (quartiles) {:?}  score {:?}", pick(|r| r.shots), pick(|r| r.score));
+                    });
+                }
             }
         });
     }

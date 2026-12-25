@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 pub struct SaveData {
     pub endless_best: u32,
+    pub rush_best: u32,
     /// Number of levels the player may pick (always at least 1).
     pub unlocked: usize,
     pub level_best: Vec<u32>,
@@ -66,6 +67,7 @@ impl SaveData {
     pub fn new(levels: usize) -> Self {
         SaveData {
             endless_best: 0,
+            rush_best: 0,
             unlocked: 1,
             level_best: vec![0; levels],
             level_stars: vec![0; levels],
@@ -92,6 +94,7 @@ impl SaveData {
                 let Some((key, value)) = line.split_once('=') else { continue };
                 match key.trim() {
                     "endless_best" => s.endless_best = value.trim().parse().unwrap_or(0),
+                    "rush_best" => s.rush_best = value.trim().parse().unwrap_or(0),
                     "unlocked" => s.unlocked = value.trim().parse().unwrap_or(1),
                     "daily" => {
                         let n: Vec<u32> = value.split(',').filter_map(|v| v.trim().parse().ok()).collect();
@@ -163,8 +166,9 @@ impl SaveData {
         let bests: Vec<String> = self.level_best.iter().map(|b| b.to_string()).collect();
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
         let text = format!(
-            "endless_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{},{}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nsound_level={}\nmusic_level={}\n",
+            "endless_best={}\nrush_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\ndaily={},{},{},{},{},{}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nsound_level={}\nmusic_level={}\n",
             self.endless_best,
+            self.rush_best,
             self.unlocked,
             bests.join(","),
             stars.join(","),

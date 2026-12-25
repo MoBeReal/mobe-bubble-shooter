@@ -19,6 +19,8 @@ pub enum Mode {
     Endless,
     /// Like Endless with nothing pushing: no new rows, and no way to lose.
     Relaxed,
+    /// As many points as possible before the time runs out.
+    Rush,
     Level(usize),
     /// The board of this day (days since 1970).
     Daily(u32),
@@ -36,6 +38,7 @@ pub enum Status {
 pub enum Loss {
     OutOfRoom,
     OutOfShots,
+    OutOfTime,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -114,6 +117,8 @@ pub struct Game {
     /// Seconds between ceiling drops (0 = off) and time since the last one.
     pub drop_every: f32,
     pub drop_clock: f32,
+    /// Rush: seconds left to play.
+    pub time_left: Option<f32>,
     /// Consecutive shots that cleared something.
     pub streak: u32,
     /// Endless mode: how many colours new rows may use.
@@ -193,7 +198,7 @@ impl Game {
     /// A game whose every random choice comes from `dice`.
     pub fn with_dice(mode: Mode, dice: Dice) -> Self {
         let level = match mode {
-            Mode::Endless | Mode::Relaxed => None,
+            Mode::Endless | Mode::Relaxed | Mode::Rush => None,
             Mode::Level(i) => Some(Rc::new(levels::all()[i].clone())),
             Mode::Daily(day) => Some(Rc::new(daily::level(day))),
         };
@@ -214,6 +219,7 @@ impl Game {
             shots_left: None,
             drop_every: 0.0,
             drop_clock: 0.0,
+            time_left: (mode == Mode::Rush).then_some(RUSH_TIME),
             streak: 0,
             colors: MAX_COLORS as u8,
             shots: 0,
@@ -441,7 +447,7 @@ impl Game {
             } else if is_key_pressed(KeyCode::Key3) {
                 self.current = Ammo::Paint(self.pick_color());
             }
-            if is_key_pressed(KeyCode::Key0) && self.mode != Mode::Endless {
+            if is_key_pressed(KeyCode::Key0) && self.level.is_some() {
                 self.win(audio); // debug: finish the level to test the end screen
                 return;
             }
@@ -464,11 +470,12 @@ impl Game {
         // A finger lifted just before the last bubble landed still shoots.
         self.fire_wait = if touch_fire { TOUCH_FIRE_WAIT } else { self.fire_wait - dt };
         if self.shot.is_none() {
-            let fire = (input.left && !touch_mode() && !undo_click)
+            let in_time = self.time_left != Some(0.0);
+            let fire = in_time && ((input.left && !touch_mode() && !undo_click)
                 || self.fire_wait > 0.0
                 || is_key_pressed(KeyCode::Up)
                 || is_key_pressed(KeyCode::W)
-                || is_key_pressed(KeyCode::Enter);
+                || is_key_pressed(KeyCode::Enter));
             if fire {
                 self.remember();
                 let ammo = self.take_ammo();
@@ -566,8 +573,20 @@ impl Game {
         self.cancelling = false;
     }
 
-    /// Advances the ceiling timer (levels with `timer:`).
+    /// Advances the ceiling timer (levels with `timer:`) and Rush's clock.
     pub fn tick(&mut self, dt: f32, audio: &Audio) {
+        if let (Some(left), Status::Playing) = (&mut self.time_left, self.status) {
+            let before = *left;
+            *left = (before - dt).max(0.0);
+            if before > 10.0 && *left <= 10.0 {
+                audio.play(Sfx::Warning);
+                self.fx.callout("10 seconds!", WHITE, 40.0);
+            }
+            // A shot already in the air still counts.
+            if *left == 0.0 && self.shot.is_none() {
+                self.lose(Loss::OutOfTime, audio);
+            }
+        }
         if self.drop_every <= 0.0 || self.status != Status::Playing {
             return;
         }
@@ -858,7 +877,7 @@ impl Game {
     /// Pushes the board down and fills a new top row.
     fn add_row(&mut self, audio: &Audio) {
         let palette_now: Vec<u8> = match self.mode {
-            Mode::Endless | Mode::Relaxed => (0..self.colors).collect(),
+            Mode::Endless | Mode::Relaxed | Mode::Rush => (0..self.colors).collect(),
             Mode::Level(_) | Mode::Daily(_) => {
                 let p = self.grid.colors_present();
                 if p.is_empty() { (0..MAX_COLORS as u8).collect() } else { p }
@@ -913,7 +932,7 @@ impl Game {
 
     fn goal_met(&self) -> bool {
         match (self.mode, self.goal) {
-            (Mode::Endless | Mode::Relaxed, _) => false,
+            (Mode::Endless | Mode::Relaxed | Mode::Rush, _) => false,
             (_, Goal::Clear) => !self.grid.has_colors(),
             (_, Goal::Stars) => self.stars_left() == 0,
             // Clearing the whole board also counts, so a score level can't stall.
@@ -1399,6 +1418,19 @@ mod tests {
         let mut g = Game::new(Mode::Endless);
         g.shoot_instant(1.5, &Audio::silent());
         assert!(!g.can_undo());
+    }
+
+    #[test]
+    fn rush_ends_when_the_time_does_but_waits_for_a_shot_in_the_air() {
+        let mut g = Game::new(Mode::Rush);
+        g.tick(RUSH_TIME - 1.0, &Audio::silent());
+        assert_eq!(g.status, Status::Playing);
+        g.shot = Some(Shot { pos: shooter_pos(), dir: vec2(0.0, -1.0), ammo: Ammo::Color(0), trail: Vec::new() });
+        g.tick(2.0, &Audio::silent());
+        assert_eq!((g.status, g.time_left), (Status::Playing, Some(0.0)));
+        g.shot = None;
+        g.tick(0.1, &Audio::silent());
+        assert_eq!((g.status, g.loss), (Status::Lost, Some(Loss::OutOfTime)));
     }
 
     #[test]

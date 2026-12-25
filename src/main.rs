@@ -96,7 +96,7 @@ fn play_or_resume(mode: Mode, save: &SaveData) -> Screen {
         Some(s) => Screen::Play {
             recorded: false,
             new_best: false,
-            paused: false,
+            paused: mode == Mode::Rush, // so its clock waits until you're ready
             old_best: s.old_best,
             kept: s.game.shots,
             game: Box::new(s.game),
@@ -114,6 +114,7 @@ fn unfinished() -> render::Unfinished {
             Mode::Level(i) => Some(i),
             _ => None,
         }),
+        rush: resume::load(Slot::Rush).is_some(),
         daily: resume::load(Slot::Daily).is_some_and(|s| s.game.mode == Mode::Daily(daily::today())),
     }
 }
@@ -122,6 +123,7 @@ fn best_for(save: &SaveData, mode: Mode) -> u32 {
     match mode {
         Mode::Endless => save.endless_best,
         Mode::Relaxed => 0,
+        Mode::Rush => save.rush_best,
         Mode::Level(i) => save.level_best[i],
         Mode::Daily(day) if day == save.daily_day => save.daily_best,
         Mode::Daily(_) => 0,
@@ -188,6 +190,7 @@ fn record(save: &mut SaveData, g: &Game) {
     match g.mode {
         Mode::Endless => save.endless_best = save.endless_best.max(g.score),
         Mode::Relaxed => {}
+        Mode::Rush => save.rush_best = save.rush_best.max(g.score),
         Mode::Level(i) => {
             if g.status == Status::Won {
                 save.unlocked = save.unlocked.max(i + 2).min(levels::all().len());
@@ -349,6 +352,10 @@ async fn main() {
                     audio.play(Sfx::Click);
                     next = Some(play_or_resume(Mode::Relaxed, &save));
                 }
+                Some(MenuAction::Rush) => {
+                    audio.play(Sfx::Click);
+                    next = Some(play_or_resume(Mode::Rush, &save));
+                }
                 Some(MenuAction::Levels) => {
                     audio.play(Sfx::Click);
                     next = Some(level_select_for(&save, waiting.level));
@@ -407,7 +414,7 @@ async fn main() {
                 let mode = game.mode;
                 let unlocked = save.unlocked;
                 let back = move || match mode {
-                    Mode::Endless | Mode::Relaxed | Mode::Daily(_) => Screen::Menu,
+                    Mode::Endless | Mode::Relaxed | Mode::Rush | Mode::Daily(_) => Screen::Menu,
                     Mode::Level(i) => Screen::LevelSelect { page: world_page(Some(i), unlocked) },
                 };
                 let playing = game.status == Status::Playing;
@@ -425,7 +432,7 @@ async fn main() {
                 } else {
                     let before = game.score;
                     game.update(&input, &audio, dt);
-                    if game.mode == Mode::Endless && *old_best > 0 && before <= *old_best && game.score > *old_best {
+                    if matches!(game.mode, Mode::Endless | Mode::Rush) && *old_best > 0 && before <= *old_best && game.score > *old_best {
                         game.fx.callout("New best!", ACCENT, 48.0);
                         audio.play(Sfx::Star);
                     }
@@ -452,7 +459,7 @@ async fn main() {
                         let before = if losses.0 == i { losses.1 } else { 0 };
                         losses = (i, if game.status == Status::Lost { before + 1 } else { 0 });
                     }
-                    let counts = game.mode == Mode::Endless || game.status == Status::Won;
+                    let counts = matches!(game.mode, Mode::Endless | Mode::Rush) || game.status == Status::Won;
                     *new_best = counts && game.score > *old_best;
                 }
                 post = render::draw_game(game, best_for(&save, game.mode));
@@ -473,9 +480,9 @@ async fn main() {
                             settings_open = true;
                         }
                         Some(render::PauseAction::Menu) => {
-                            // Leaving a level gives it up. The rest wait for you.
-                            if matches!(game.mode, Mode::Level(_)) {
-                                resume::forget(Slot::Level);
+                            // Leaving a level or Rush gives it up. The rest wait for you.
+                            if matches!(game.mode, Mode::Level(_) | Mode::Rush) {
+                                resume::forget(Slot::of(game.mode));
                                 count_abandoned(&mut save, game);
                             }
                             // Relaxed never ends, so what was cleared counts now.
