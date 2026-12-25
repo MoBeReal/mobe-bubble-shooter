@@ -179,14 +179,21 @@ pub fn dir_of(angle: f32) -> Vec2 {
 
 impl Game {
     pub fn new(mode: Mode) -> Self {
+        Self::with_dice(
+            mode,
+            match mode {
+                Mode::Daily(day) => daily::dice(day),
+                _ => Dice::random(),
+            },
+        )
+    }
+
+    /// A game whose every random choice comes from `dice`.
+    pub fn with_dice(mode: Mode, dice: Dice) -> Self {
         let level = match mode {
             Mode::Endless | Mode::Relaxed => None,
             Mode::Level(i) => Some(Rc::new(levels::all()[i].clone())),
             Mode::Daily(day) => Some(Rc::new(daily::level(day))),
-        };
-        let dice = match mode {
-            Mode::Daily(day) => daily::dice(day),
-            _ => Dice::random(),
         };
         let mut game = Game {
             mode,
@@ -327,7 +334,8 @@ impl Game {
     pub fn trace(&self, angle: f32) -> Option<Vec2> {
         let mut pos = shooter_pos();
         let mut dir = dir_of(angle);
-        for _ in 0..trace_steps() {
+        // Much further than the guide shows: a flat shot bounces many times.
+        for _ in 0..20 * trace_steps() {
             advance(&mut pos, &mut dir, 4.0);
             if self.grid.hits(pos) {
                 return Some(pos);
@@ -835,11 +843,18 @@ impl Game {
         audio.play(Sfx::Row);
     }
 
-    /// Relaxed: instead of losing, everything below the top few rows falls away.
+    /// Relaxed: instead of losing, everything below the top few rows falls away,
+    /// along with whatever was only held up from below.
     fn make_room(&mut self, audio: &Audio) {
         const KEEP: usize = 5;
-        let below: Vec<_> = self.grid.all_cells().filter(|&(r, c)| r >= KEEP && self.grid.cells[r][c].occupied()).collect();
-        for (i, (r, c)) in below.into_iter().enumerate() {
+        let mut kept = self.grid.clone();
+        kept.cells[KEEP..].iter_mut().flatten().for_each(|cell| *cell = Cell::Empty);
+        for (r, c) in kept.floating() {
+            kept.cells[r][c] = Cell::Empty;
+        }
+        let gone: Vec<_> =
+            self.grid.all_cells().filter(|&(r, c)| self.grid.cells[r][c].occupied() && !kept.cells[r][c].occupied()).collect();
+        for (i, (r, c)) in gone.into_iter().enumerate() {
             let p = self.grid.cell_pos(r, c) + self.fx.offset[r][c];
             let look = self.grid.cells[r][c];
             self.grid.cells[r][c] = Cell::Empty;
@@ -1322,5 +1337,22 @@ mod tests {
             let g = Game::new(Mode::Level(i));
             assert_eq!(g.status, Status::Playing);
         }
+    }
+
+    #[test]
+    fn making_room_leaves_nothing_floating() {
+        let mut g = Game::new(Mode::Relaxed);
+        // The bubble on the right of the fifth row hangs on only from below.
+        let rows = ["R..........", "R..........", "R..........", "R..........", "R..R.......", "RRRR......."];
+        g.grid = Grid::empty();
+        for (r, row) in rows.iter().enumerate() {
+            for (c, ch) in row.chars().enumerate() {
+                g.grid.cells[r][c] = Cell::from_char(ch).unwrap();
+            }
+        }
+        assert!(g.grid.floating().is_empty());
+        g.make_room(&Audio::silent());
+        assert!(g.grid.floating().is_empty());
+        assert_eq!(g.grid.count(|c| c.occupied()), 5, "the part still hanging from the top stays");
     }
 }

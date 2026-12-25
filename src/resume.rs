@@ -197,10 +197,11 @@ mod tests {
     #[test]
     fn random_play_never_breaks_the_rules() {
         let modes = (0..levels::all().len()).map(Mode::Level);
-        let modes = modes.chain((0..14).map(|d| Mode::Daily(20_800 + d))).chain([Mode::Endless, Mode::Relaxed].repeat(8));
+        let modes = modes.chain((0..14).map(|d| Mode::Daily(20_800 + d))).chain([Mode::Endless, Mode::Relaxed].repeat(40));
         for (seed, mode) in modes.enumerate() {
             let luck = Dice::new(seed as u64);
-            let mut g = Game::new(mode);
+            // Fixed seeds, so a failure happens again on the next run.
+            let mut g = Game::with_dice(mode, Dice::new(1_000 + seed as u64));
             // Start half of the open-ended games late, when everything turns up.
             if g.level.is_none() && seed % 4 < 2 {
                 g.score = 20_000;
@@ -219,6 +220,7 @@ mod tests {
                     break;
                 }
                 let at = format!("{mode:?} after {} shots", g.shots);
+                assert_ne!(g.shots_left, Some(0), "{at}: out of shots but still playing");
                 assert!(g.grid.floating().is_empty(), "{at}: something floats");
                 assert!(!g.grid.reached_death_row(), "{at}: over the line but still playing");
                 assert!(g.grid.has_colors(), "{at}: nothing left to shoot at");
