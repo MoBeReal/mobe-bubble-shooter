@@ -602,8 +602,8 @@ BBYYRRGGBBYY
 GBBYYRRGGBB
 
 level: Short Circuit
-par: 9
-shots: 15
+par: 10
+shots: 18
 misses: 6
 RRGGBBPPYYRR
 =GBBPPYYRR=
