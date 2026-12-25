@@ -3,9 +3,11 @@
 //! `synth_all` with `include_bytes!("../assets/pop.wav").to_vec()`.
 
 use crate::config::{MUSIC_PAUSED, MUSIC_VOLUME};
+use crate::music::{self, Tune};
 use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
+use std::collections::VecDeque;
 use std::f32::consts::TAU;
-use std::sync::mpsc::{channel, Receiver};
+use std::thread::JoinHandle;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sfx {
@@ -26,6 +28,8 @@ pub enum Sfx {
     Crack,
     /// A star freed.
     Star,
+    /// Lightning along a row.
+    Zap,
 }
 
 const POP_VARIANTS: usize = 8;
@@ -46,7 +50,8 @@ impl Sfx {
             Sfx::Click => 10,
             Sfx::Crack => 11,
             Sfx::Star => 12,
-            Sfx::Pop(i) => 13 + (i as usize).min(POP_VARIANTS - 1),
+            Sfx::Zap => 13,
+            Sfx::Pop(i) => 14 + (i as usize).min(POP_VARIANTS - 1),
         }
     }
 }
@@ -55,15 +60,28 @@ pub struct Audio {
     sounds: Vec<Option<Sound>>,
     pub muted: bool,
     pub music_on: bool,
+    /// 0 to 1, on top of how loud each is by nature.
+    pub sound_volume: f32,
+    pub music_volume: f32,
     music: Music,
 }
 
 /// The background music, which arrives a moment after the game opens.
 enum Music {
     None,
-    /// Being composed on its own thread, so the menu appears straight away.
-    Coming(Receiver<Vec<u8>>),
-    Ready { sound: Sound, playing: bool, volume: f32 },
+    /// Being composed on their own threads, so the menu appears straight away.
+    Coming(Vec<JoinHandle<Vec<u8>>>),
+    /// Handing them to the sound library, which holds up the game for a moment
+    /// each time, so they go one by one with a pause (`wait`, in seconds) after.
+    Loading { wavs: VecDeque<Vec<u8>>, done: Vec<Track>, wait: f32 },
+    /// In the order of `Tune::ALL`.
+    Ready(Vec<Track>),
+}
+
+struct Track {
+    sound: Sound,
+    playing: bool,
+    volume: f32,
 }
 
 impl Audio {
@@ -72,49 +90,65 @@ impl Audio {
         for wav in synth_all() {
             sounds.push(load_sound_from_bytes(&wav).await.ok());
         }
-        let (send, receive) = channel();
-        std::thread::spawn(move || {
-            let _ = send.send(crate::music::wav());
-        });
-        Audio { sounds, muted, music_on, music: Music::Coming(receive) }
+        let coming = Tune::ALL.map(|tune| std::thread::spawn(move || music::wav(tune)));
+        Audio { sounds, muted, music_on, sound_volume: 1.0, music_volume: 1.0, music: Music::Coming(coming.into()) }
     }
 
-    /// Call every frame: starts, fades and stops the music. `paused` turns it
-    /// down while the pause screen is up.
-    pub async fn update(&mut self, dt: f32, paused: bool) {
-        if let Music::Coming(receive) = &self.music {
-            let Ok(wav) = receive.try_recv() else { return };
-            self.music = match load_sound_from_bytes(&wav).await {
-                Ok(sound) => Music::Ready { sound, playing: false, volume: 0.0 },
-                Err(_) => Music::None,
+    /// Call every frame: starts, fades and stops the music, and changes over
+    /// to `tune`. `paused` turns it down while the pause screen is up.
+    pub async fn update(&mut self, dt: f32, paused: bool, tune: Tune) {
+        if let Music::Coming(threads) = &mut self.music {
+            // Loading a tune can make the one that's playing stutter, so wait for both.
+            if !threads.iter().all(|t| t.is_finished()) {
+                return;
+            }
+            let wavs = std::mem::take(threads).into_iter().filter_map(|t| t.join().ok()).collect();
+            self.music = Music::Loading { wavs, done: Vec::new(), wait: 0.0 };
+        }
+        if let Music::Loading { wavs, done, wait } = &mut self.music {
+            *wait -= dt;
+            if *wait > 0.0 {
+                return;
+            }
+            if let Some(wav) = wavs.pop_front() {
+                if let Ok(sound) = load_sound_from_bytes(&wav).await {
+                    done.push(Track { sound, playing: false, volume: 0.0 });
+                }
+                *wait = 0.3;
+                return;
+            }
+            let tracks = std::mem::take(done);
+            self.music = if tracks.len() == Tune::ALL.len() { Music::Ready(tracks) } else { Music::None };
+        }
+        let Music::Ready(tracks) = &mut self.music else { return };
+        for (track, its_tune) in tracks.iter_mut().zip(Tune::ALL) {
+            let wanted = self.music_on && its_tune == tune;
+            let target = match (wanted, paused) {
+                (false, _) => 0.0,
+                (true, true) => MUSIC_VOLUME * self.music_volume * MUSIC_PAUSED,
+                (true, false) => MUSIC_VOLUME * self.music_volume,
             };
-        }
-        let Music::Ready { sound, playing, volume } = &mut self.music else { return };
-        let target = match (self.music_on, paused) {
-            (false, _) => 0.0,
-            (true, true) => MUSIC_VOLUME * MUSIC_PAUSED,
-            (true, false) => MUSIC_VOLUME,
-        };
-        if self.music_on && !*playing {
-            *playing = true;
-            play_sound(sound, PlaySoundParams { looped: true, volume: *volume });
-        }
-        if *playing && *volume != target {
-            // Fade over about half a second.
-            let step = MUSIC_VOLUME * 2.0 * dt;
-            *volume += (target - *volume).clamp(-step, step);
-            set_sound_volume(sound, *volume);
-        }
-        if !self.music_on && *playing && *volume == 0.0 {
-            *playing = false;
-            stop_sound(sound);
+            if wanted && !track.playing {
+                track.playing = true;
+                play_sound(&track.sound, PlaySoundParams { looped: true, volume: track.volume });
+            }
+            if track.playing && track.volume != target {
+                // Fade over about half a second.
+                let step = MUSIC_VOLUME * 2.0 * dt;
+                track.volume += (target - track.volume).clamp(-step, step);
+                set_sound_volume(&track.sound, track.volume);
+            }
+            if !wanted && track.playing && track.volume == 0.0 {
+                track.playing = false;
+                stop_sound(&track.sound);
+            }
         }
     }
 
     /// No sounds at all (used by tests).
     #[allow(dead_code)]
     pub fn silent() -> Self {
-        Audio { sounds: Vec::new(), muted: true, music_on: false, music: Music::None }
+        Audio { sounds: Vec::new(), muted: true, music_on: false, sound_volume: 0.0, music_volume: 0.0, music: Music::None }
     }
 
     pub fn play(&self, s: Sfx) {
@@ -122,7 +156,7 @@ impl Audio {
             return;
         }
         if let Some(Some(sound)) = self.sounds.get(s.index()) {
-            play_sound(sound, PlaySoundParams { looped: false, volume: 0.8 });
+            play_sound(sound, PlaySoundParams { looped: false, volume: 0.8 * self.sound_volume });
         }
     }
 }
@@ -285,6 +319,12 @@ fn synth_all() -> Vec<Vec<u8>> {
 
     let mut b = Buf::new(0.9); // Star
     notes(&mut b, &[1568.0, 2093.0, 2637.0, 3136.0], 0.06, 0.25, 0.5, Wave::Sine, 0.2);
+    out.push(b.wav());
+
+    let mut b = Buf::new(0.45); // Zap
+    b.add(0.0, 0.3, 1.0, 1.0, Wave::Noise(0.8), 0.35, 2.5);
+    b.add(0.0, 0.22, 2600.0, 180.0, Wave::Square, 0.16, 1.5);
+    b.add(0.06, 0.35, 120.0, 50.0, Wave::Sine, 0.4, 2.0);
     out.push(b.wav());
 
     for i in 0..POP_VARIANTS {

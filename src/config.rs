@@ -107,8 +107,11 @@ pub const POP_STAGGER: f32 = 0.035; // seconds between bubbles in a pop cascade
 pub const POP_TIME: f32 = 0.07; // brief swell before a bubble bursts
 pub const GRAVITY: f32 = 1500.0;
 pub const MUSIC_VOLUME: f32 = 0.4; // sound effects play at 0.8
+pub const VOLUME_STEPS: u8 = 5; // in the settings
 pub const MUSIC_PAUSED: f32 = 0.35; // share of that on the pause screen
 pub const TOUCH_FIRE_WAIT: f32 = 0.35; // how long a lifted shot waits for the last one to land
+pub const SCREEN_FADE: f32 = 0.22; // seconds for a new screen to fade in
+pub const AWARD_TIME: f32 = 3.5; // how long the banner for a new award stays
 pub const END_SCREEN_DELAY: f32 = 0.9; // let the last animations play first
 
 // ----- Rules -----------------------------------------------------------------
@@ -122,6 +125,61 @@ pub const SPECIAL_THRESHOLD: usize = 8;
 /// Small chance that any dealt bubble is a special.
 pub const SPECIAL_CHANCE: f32 = 0.03;
 pub const CLEAR_BONUS: u32 = 1000;
+/// How long a game of Rush lasts, in seconds.
+pub const RUSH_TIME: f32 = 120.0;
+/// Rush: seconds won by clearing SPECIAL_THRESHOLD bubbles with one shot.
+pub const RUSH_BONUS: f32 = 3.0;
+/// Shots before a clock bubble turns to stone.
+pub const CLOCK_SHOTS: u8 = 9;
+/// How many daily challenges stay open to play, today's included.
+pub const DAILY_WEEK: u32 = 7;
+/// Losing a level this many times in a row offers to skip it.
+pub const LOSSES_TO_SKIP: u32 = 3;
+/// How Endless changes as the score climbs. Announced when it's reached.
+pub const ENDLESS_STEPS: [(u32, Step); 11] = [
+    (2_000, Step::Color),
+    (3_000, Step::Faster),
+    (4_000, Step::Bombs),
+    (5_000, Step::Stones),
+    (6_000, Step::Color),
+    (7_000, Step::Pots),
+    (8_000, Step::Faster),
+    (10_000, Step::Ice),
+    (12_000, Step::Chameleons),
+    (15_000, Step::Faster),
+    (20_000, Step::Clocks),
+];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Step {
+    /// One more colour in new rows.
+    Color,
+    /// One miss fewer before a new row.
+    Faster,
+    /// These start turning up in new rows.
+    Bombs,
+    Stones,
+    Ice,
+    Chameleons,
+    Clocks,
+    Pots,
+}
+
+impl Step {
+    /// What it brings, for the header.
+    pub fn name(self) -> &'static str {
+        match self {
+            Step::Color => "New colour",
+            Step::Faster => "Faster rows",
+            Step::Bombs => "Bombs",
+            Step::Stones => "Stones",
+            Step::Ice => "Ice",
+            Step::Chameleons => "Chameleons",
+            Step::Clocks => "Clocks",
+            Step::Pots => "Paint pots",
+        }
+    }
+}
 
 // ----- Colours ---------------------------------------------------------------
 
@@ -129,6 +187,7 @@ pub const OUTER_BG: Color = Color::new(0.04, 0.05, 0.09, 1.0);
 pub const BG: Color = Color::new(0.086, 0.11, 0.176, 1.0);
 pub const PANEL: Color = Color::new(0.13, 0.16, 0.25, 1.0);
 pub const ACCENT: Color = Color::new(1.0, 0.82, 0.3, 1.0);
+pub const LIGHTNING: Color = Color::new(0.62, 0.86, 1.0, 1.0);
 pub const STONE: Color = Color::new(0.6, 0.62, 0.67, 1.0);
 
 pub fn palette(i: u8) -> Color {
@@ -157,17 +216,14 @@ pub fn pause_button() -> Rect {
     Rect::new(VW - 66.0, shooter_pos().y + 36.0, 54.0, 48.0)
 }
 
+/// Relaxed: takes back the last shot. It sits where levels show their stars.
+pub fn undo_button() -> Rect {
+    Rect::new(12.0, shooter_pos().y - 12.0, 76.0, 42.0)
+}
+
 /// Bottom edge of the last safe row.
 pub fn death_line_y() -> f32 {
     TOP + R + (DEATH_ROW - 1) as f32 * ROW_H + R
-}
-
-pub fn rnd(n: usize) -> usize {
-    macroquad::rand::gen_range(0, n.max(1) as i32) as usize
-}
-
-pub fn chance(p: f32) -> bool {
-    macroquad::rand::gen_range(0.0f32, 1.0) < p
 }
 
 #[cfg(test)]

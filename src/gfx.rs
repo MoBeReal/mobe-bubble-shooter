@@ -102,13 +102,12 @@ fn make_sprites() -> Sprites {
         [1.0, 1.0, 1.0, (1.0 - r).max(0.0).powf(2.2)]
     });
 
-    // Vertical background gradient.
-    let (top, bottom) = (vec3(0.11, 0.14, 0.27), vec3(0.035, 0.045, 0.09));
+    // Vertical background gradient, from full brightness to a third of it.
     let mut bytes = Vec::with_capacity(256 * 4);
     for y in 0..256 {
         let t = y as f32 / 255.0;
-        let c = top.lerp(bottom, t * t * (3.0 - 2.0 * t));
-        bytes.extend_from_slice(&[(c.x * 255.0) as u8, (c.y * 255.0) as u8, (c.z * 255.0) as u8, 255]);
+        let v = ((1.0 - 0.67 * t * t * (3.0 - 2.0 * t)) * 255.0) as u8;
+        bytes.extend_from_slice(&[v, v, v, 255]);
     }
     let gradient = Texture2D::from_image(&Image { bytes, width: 1, height: 256 });
     gradient.set_filter(FilterMode::Linear);
@@ -148,9 +147,10 @@ pub fn glow(pos: Vec2, r: f32, color: Color) {
     with_sprites(|s| quad(&s.glow, pos, Vec2::splat(2.0 * r), color));
 }
 
-pub fn gradient(rect: Rect) {
+/// Fills `rect` with `top`, darkening towards the bottom.
+pub fn gradient(rect: Rect, top: Color) {
     with_sprites(|s| {
-        draw_texture_ex(&s.gradient, rect.x, rect.y, WHITE, DrawTextureParams {
+        draw_texture_ex(&s.gradient, rect.x, rect.y, top, DrawTextureParams {
             dest_size: Some(vec2(rect.w, rect.h)),
             ..Default::default()
         })

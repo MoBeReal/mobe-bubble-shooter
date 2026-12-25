@@ -37,6 +37,8 @@ pub struct Input {
     pub right: bool,
     /// The tracked finger, in touch mode.
     pub finger: Option<Finger>,
+    /// This screen has the keyboard; false when another covers it.
+    pub keys: bool,
 }
 
 impl Input {
@@ -46,12 +48,94 @@ impl Input {
         r.contains(self.mouse) && r.contains(self.press)
     }
 
+    /// A finger that just finished a sideways swipe: -1 to the left, 1 to the
+    /// right, 0 for anything else.
+    pub fn swipe(&self) -> i32 {
+        let Some(f) = self.finger.filter(|f| f.released) else { return 0 };
+        let d = f.pos - f.start;
+        if d.x.abs() < 60.0 || d.x.abs() < d.y.abs() * 1.5 {
+            return 0;
+        }
+        d.x.signum() as i32
+    }
+
+    /// Input that touches nothing, for a screen that is covered by another.
+    pub fn nothing(self) -> Self {
+        let nowhere = Vec2::splat(-10_000.0);
+        Input { mouse: nowhere, press: nowhere, left: false, right: false, finger: None, keys: false }
+    }
+
     /// The same input for content drawn `dy` lower.
     pub fn shifted(mut self, dy: f32) -> Self {
         self.mouse.y -= dy;
         self.press.y -= dy;
         self
     }
+}
+
+/// Choosing buttons with the keyboard: Up, Down and Tab move between the
+/// buttons in the order they're drawn, and Enter presses the chosen one.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct Focus {
+    /// The chosen button, counting from the first drawn.
+    chosen: Option<usize>,
+    /// Buttons drawn so far this frame.
+    drawn: usize,
+    enter: bool,
+}
+
+impl Focus {
+    /// The state for a new frame, given which way the keys moved.
+    fn next_frame(self, step: i32, enter: bool) -> Focus {
+        let count = self.drawn as i32;
+        let chosen = match self.chosen {
+            _ if count == 0 => None,
+            None if step > 0 => Some(0),
+            None if step < 0 => Some(count - 1),
+            None => None,
+            Some(i) => Some((i as i32 + step).rem_euclid(count)),
+        };
+        Focus { chosen: chosen.map(|i| i as usize), drawn: 0, enter }
+    }
+}
+
+thread_local! {
+    static FOCUS: StdCell<Focus> = const { StdCell::new(Focus { chosen: None, drawn: 0, enter: false }) };
+}
+
+/// Call once a frame, before any buttons. Moving the mouse goes back to it.
+pub fn begin_keys(mouse_moved: bool) {
+    let back = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+    let tab = is_key_pressed(KeyCode::Tab);
+    let forward = is_key_pressed(KeyCode::Down) || (tab && !back);
+    let backward = is_key_pressed(KeyCode::Up) || (tab && back);
+    let focus = FOCUS.with(|f| f.get()).next_frame(forward as i32 - backward as i32, is_key_pressed(KeyCode::Enter));
+    FOCUS.with(|f| f.set(if mouse_moved { Focus { chosen: None, ..focus } } else { focus }));
+}
+
+/// Forgets the chosen button, for when the screen changes.
+pub fn reset_keys() {
+    FOCUS.with(|f| f.set(Focus::default()));
+}
+
+/// Enter was pressed without a button being chosen: do the obvious thing.
+pub fn enter_pressed(input: &Input) -> bool {
+    let f = FOCUS.with(|f| f.get());
+    input.keys && f.enter && f.chosen.is_none()
+}
+
+/// Whether something clickable at `r` is pointed at or chosen, and whether it
+/// was just pressed.
+pub fn clickable(r: Rect, input: &Input) -> (bool, bool) {
+    let mut f = FOCUS.with(|f| f.get());
+    let mut chosen = false;
+    if input.keys {
+        chosen = f.chosen == Some(f.drawn);
+        f.drawn += 1;
+        FOCUS.with(|c| c.set(f));
+    }
+    let over = input.over(r);
+    (over || chosen, (over && input.left) || (chosen && f.enter))
 }
 
 /// Text with an extra animation scale (1.0 = normal) that doesn't create new
@@ -71,6 +155,19 @@ pub fn text_ex(s: &str, x: f32, y: f32, size: f32, anim: f32, color: Color) {
 
 pub fn text(s: &str, x: f32, y: f32, size: f32, color: Color) {
     text_ex(s, x, y, size, 1.0, color);
+}
+
+/// 12345 as "12,345".
+pub fn grouped(n: u32) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(d);
+    }
+    out
 }
 
 pub fn text_width(s: &str, size: f32) -> f32 {
@@ -95,6 +192,26 @@ pub fn text_shadowed(s: &str, cx: f32, y: f32, size: f32, anim: f32, color: Colo
     let shadow = Color::new(0.0, 0.0, 0.0, 0.55 * color.a);
     text_centered_ex(s, cx + d, y + d, size, anim, shadow);
     text_centered_ex(s, cx, y, size, anim, color);
+}
+
+/// Breaks `s` into lines no wider than `width`.
+pub fn wrap(s: &str, size: f32, width: f32) -> Vec<String> {
+    wrap_by(s, width, |line| text_width(line, size))
+}
+
+fn wrap_by(s: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in s.split_whitespace() {
+        if let Some(last) = lines.last_mut() {
+            let longer = format!("{last} {word}");
+            if measure(&longer) <= width {
+                *last = longer;
+                continue;
+            }
+        }
+        lines.push(word.to_string());
+    }
+    lines
 }
 
 pub fn text_right(s: &str, right: f32, y: f32, size: f32, color: Color) {
@@ -145,18 +262,64 @@ pub fn card(r: Rect, radius: f32, color: Color) {
 
 /// Draws a button and returns true when it is clicked.
 pub fn button(r: Rect, label: &str, size: f32, input: &Input, enabled: bool) -> bool {
-    let hover = enabled && input.over(r);
-    let bg = if !enabled {
+    // Disabled buttons count too, so that one switching on or off doesn't move
+    // the keyboard on to another button.
+    let (hover, pressed) = clickable(r, input);
+    let bg = if !enabled && hover {
+        Color::new(0.21, 0.24, 0.32, 1.0)
+    } else if !enabled {
         Color::new(0.16, 0.18, 0.24, 1.0)
     } else if hover {
         Color::new(0.36, 0.47, 0.78, 1.0)
     } else {
         Color::new(0.24, 0.31, 0.52, 1.0)
     };
-    let lift = if hover { -2.0 } else { 0.0 };
+    let lift = if hover && enabled { -2.0 } else { 0.0 };
     let body = Rect::new(r.x, r.y + lift, r.w, r.h);
     card(body, 12.0, bg);
     let fg = if enabled { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.35) };
     text_shadowed(label, body.x + body.w / 2.0, body.y + body.h / 2.0 + size * 0.36, size, 1.0, fg);
-    hover && input.left
+    pressed && enabled
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn big_numbers_are_grouped_in_threes() {
+        let all = [0, 999, 1000, 48_210, 1_234_567].map(grouped);
+        assert_eq!(all, ["0", "999", "1,000", "48,210", "1,234,567"]);
+    }
+
+    #[test]
+    fn only_long_sideways_moves_are_swipes() {
+        let swipe = |x: f32, y: f32, released: bool| {
+            let start = vec2(200.0, 300.0);
+            let pos = start + vec2(x, y);
+            let finger = Some(Finger { pos, start, pressed: false, released, cancelled: false });
+            Input { mouse: pos, press: start, left: released, right: false, finger, keys: true }.swipe()
+        };
+        assert_eq!((swipe(-120.0, 20.0, true), swipe(120.0, -20.0, true)), (-1, 1));
+        assert_eq!((swipe(30.0, 0.0, true), swipe(100.0, 100.0, true), swipe(120.0, 0.0, false)), (0, 0, 0));
+    }
+
+    #[test]
+    fn keys_go_round_the_buttons() {
+        let at = |chosen, drawn| Focus { chosen, drawn, enter: false };
+        assert_eq!(at(None, 3).next_frame(1, false).chosen, Some(0));
+        assert_eq!(at(None, 3).next_frame(-1, false).chosen, Some(2));
+        assert_eq!(at(Some(2), 3).next_frame(1, false).chosen, Some(0));
+        assert_eq!(at(Some(1), 3).next_frame(0, true), Focus { chosen: Some(1), drawn: 0, enter: true });
+        assert_eq!(at(Some(5), 3).next_frame(0, false).chosen, Some(2));
+        assert_eq!(at(Some(1), 0).next_frame(1, false).chosen, None);
+    }
+
+    #[test]
+    fn text_wraps_between_words_only() {
+        let wrap = |s: &str, w: f32| wrap_by(s, w, |l| l.len() as f32);
+        assert_eq!(wrap("one two three", 7.0), ["one two", "three"]);
+        assert_eq!(wrap("extraordinary one", 5.0), ["extraordinary", "one"]);
+        assert!(wrap("", 5.0).is_empty());
+    }
 }

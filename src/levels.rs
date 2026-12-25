@@ -14,6 +14,7 @@ pub enum Goal {
     Score(u32),
 }
 
+#[derive(Clone)]
 pub struct Level {
     pub world: usize,
     pub name: String,
@@ -26,6 +27,8 @@ pub struct Level {
     pub timer: f32,
     /// Shots for a 3-star finish; 0 = any win earns 3 stars.
     pub par: u32,
+    /// Shown over the board until the first shot; empty = none.
+    pub tip: String,
     pub rows: Vec<String>,
 }
 
@@ -69,14 +72,47 @@ impl Level {
         Grid::from_layout(&rows)
     }
 
+    /// Finds mistakes that would make the level impossible or endless.
+    pub fn check(&self) -> Result<(), String> {
+        let grid = self.grid()?;
+        if !grid.floating().is_empty() {
+            return Err("some bubbles aren't attached to the ceiling".into());
+        }
+        match self.goal {
+            Goal::Stars if grid.count(|c| c == Cell::Star) == 0 => return Err("goal is stars but there are none".into()),
+            Goal::Clear if !grid.has_colors() => return Err("nothing to clear".into()),
+            _ => {}
+        }
+        if self.misses == 0 && self.timer == 0.0 && self.shots.is_none() {
+            return Err("needs misses, timer or shots so it can be lost".into());
+        }
+        Ok(())
+    }
+
     /// Stars earned for winning in `shots` shots.
     pub fn rating(&self, shots: u32) -> u8 {
         if self.par == 0 || shots <= self.par {
             3
-        } else if shots <= self.par + (self.par / 4).max(3) {
+        } else if shots <= self.two_star_limit() {
             2
         } else {
             1
+        }
+    }
+
+    /// The most shots that still earn two stars.
+    fn two_star_limit(&self) -> u32 {
+        self.par + (self.par / 4).max(3)
+    }
+
+    /// After `shots` shots, how many are left before the next star is lost, or
+    /// None if finishing now can't cost any more stars.
+    pub fn shots_before_star_lost(&self, shots: u32) -> Option<u32> {
+        match self.rating(shots) {
+            _ if self.par == 0 => None,
+            3 => Some(self.par - shots),
+            2 => Some(self.two_star_limit() - shots),
+            _ => None,
         }
     }
 }
@@ -119,6 +155,7 @@ pub fn parse(src: &str) -> Result<Catalog, String> {
                         shots: None,
                         timer: 0.0,
                         par: 0,
+                        tip: String::new(),
                         rows: Vec::new(),
                     });
                     continue;
@@ -141,6 +178,7 @@ pub fn parse(src: &str) -> Result<Catalog, String> {
                 "shots" => level.shots = Some(num()?).filter(|&s| s > 0),
                 "timer" => level.timer = num()? as f32,
                 "par" => level.par = num()?,
+                "tip" => level.tip = value.to_string(),
                 other => return Err(err(&format!("unknown setting '{other}'"))),
             }
         } else {
@@ -152,20 +190,7 @@ pub fn parse(src: &str) -> Result<Catalog, String> {
     }
 
     for (i, level) in levels.iter().enumerate() {
-        let where_ = format!("level '{}' ({})", level.name, i + 1);
-        let grid = level.grid().map_err(|e| format!("{where_}: {e}"))?;
-        if !grid.floating().is_empty() {
-            return Err(format!("{where_}: some bubbles aren't attached to the ceiling"));
-        }
-        let stars = grid.count(|c| c == Cell::Star);
-        match level.goal {
-            Goal::Stars if stars == 0 => return Err(format!("{where_}: goal is stars but there are none")),
-            Goal::Clear if !grid.has_colors() => return Err(format!("{where_}: nothing to clear")),
-            _ => {}
-        }
-        if level.misses == 0 && level.timer == 0.0 && level.shots.is_none() {
-            return Err(format!("{where_}: needs misses, timer or shots so it can be lost"));
-        }
+        level.check().map_err(|e| format!("level '{}' ({}): {e}", level.name, i + 1))?;
     }
     if levels.is_empty() {
         return Err("no levels".into());
@@ -185,6 +210,11 @@ mod tests {
             if l.par > 0 {
                 assert_eq!(l.rating(l.par + 1), 2, "{}", l.name);
                 assert_eq!(l.rating(l.par + 100), 1, "{}", l.name);
+                assert_eq!(l.shots_before_star_lost(0), Some(l.par));
+                let more = l.shots_before_star_lost(l.par + 1).unwrap();
+                assert_eq!(l.rating(l.par + 1 + more), 2);
+                assert_eq!(l.rating(l.par + 2 + more), 1);
+                assert_eq!(l.shots_before_star_lost(l.par + 100), None);
             }
         }
     }

@@ -6,14 +6,21 @@
 //   misses: N    non-popping shots before a new row drops (0 = never; default 6)
 //   shots: N     total shots allowed (0 or absent = unlimited)
 //   timer: N     the ceiling drops one row every N seconds (0 or absent = off)
+//   tip: Text    a hint shown until the first shot, for new ideas
 //   par: N       shots for a 3-star finish (absent = any win gets 3 stars)
 //
 // Board rows: row 1 has 12 cells, row 2 has 11 (offset half a bubble right),
 // then 12, 11, ... alternately; up to 13 rows. Spaces are ignored.
 //   R G B Y P O   red green blue yellow purple orange
 //   r g b y p o   the same colours frozen in ice (a pop next to them thaws them)
+//   1 2 3 4 5 6   chameleons that start as those colours, and take the next colour
+//                 on the board after every shot
+//   A C D E F H   clocks: red green blue yellow purple orange bubbles that turn
+//                 to stone after 9 shots
+//   I J K L M N   paint pots of those colours: popping one paints its neighbours
 //   *             star (free it by dropping or blasting it)
 //   @             bomb (goes off when anything next to it is destroyed)
+//   =             lightning (clears its whole row when anything next to it is destroyed)
 //   #             stone (can't be matched; falls when cut loose)
 //   .             empty
 // Every bubble must connect to the top row. `cargo test` checks all of this,
@@ -24,6 +31,7 @@
 world: Basics | Match three, drop the rest
 
 level: Warm-up
+tip: Match three or more of a colour to pop them. Finish in few shots to earn three stars.
 par: 8
 misses: 8
 RRRGGGBBBRRR
@@ -32,6 +40,7 @@ BBBRRRGGGBBB
 BBRRRGGGBBB
 
 level: Hanging Gardens
+tip: Anything left hanging falls. Cut the vines near the top and the rest comes down.
 par: 5
 misses: 7
 ############
@@ -75,6 +84,7 @@ misses: 6
 ...YYYYY...
 
 level: Stone Shelf
+tip: Stones never match. Cut them loose, or hit them with a bomb.
 par: 13
 misses: 6
 ##BBYYYYBB##
@@ -128,6 +138,7 @@ YPRGBYPRGBY
 world: Stars | Free every star by cutting it loose
 
 level: First Star
+tip: Stars can't be matched. Pop what holds them up and they drop free.
 par: 4
 goal: stars
 misses: 8
@@ -178,6 +189,7 @@ BBRRYYBBRRY
 RRYYBBRRYYBB
 
 level: Score Rush
+tip: Pop with every shot: each hit in a row is worth more, up to three times the points.
 par: 14
 goal: score 1300
 misses: 6
@@ -234,6 +246,7 @@ GGGRRRRRGGG
 world: Ice and Fire | Thaw the frozen, light the fuses
 
 level: Thin Ice
+tip: Frozen bubbles don't match. Pop something right next to them to thaw them.
 par: 5
 misses: 7
 RRRRGGGGBBBB
@@ -242,6 +255,7 @@ rrrrggggbbbb
 RRRGGGGBBBB
 
 level: First Fuse
+tip: Bombs go off when anything next to them pops, and set each other off.
 par: 9
 misses: 7
 RRRRGGGGBBBB
@@ -328,6 +342,7 @@ GGGGBBBBGGG
 world: Pressure | Limited shots and a falling ceiling
 
 level: Ticking Ceiling
+tip: Here the clock pushes the board down, not your misses. Keep shooting!
 par: 7
 misses: 0
 timer: 14
@@ -337,6 +352,7 @@ GGBBYYRRGGBB
 GBBYYRRGGBB
 
 level: Count Your Shots
+tip: You only have a few shots. Swap the two bubbles to make each one count.
 par: 8
 shots: 11
 misses: 6
@@ -425,3 +441,560 @@ timer: 10
 ##ggBBBByy##
 #OOO*@*OOO#
 YYRRBBGGRRYY
+
+// ===========================================================================
+world: Chameleons | They change colour with every shot
+
+level: First Change
+tip: Chameleons change colour after every shot. The dots show which colour comes next.
+par: 6
+misses: 8
+RRRGGGBBBRRR
+RR1GG2BB3RR
+BBBRRRGGGBBB
+BB3RR1GG2BB
+
+level: Colour Wheel
+par: 16
+misses: 7
+GGRRBBYYGGRR
+G2R1B3Y4G2R
+BBYYGGRRBBYY
+B3Y4G2R1B3Y
+RRBBYYGGRRBB
+
+level: Swinging Lanterns
+par: 4
+goal: stars
+misses: 6
+############
+RG..GB..BR.
+.1...2...3..
+YR..RG..GY.
+.2...3...1..
+GB..BY..YR.
+.*...*...*..
+
+level: Disguise
+par: 18
+misses: 6
+R1RG2GB3BY4Y
+RRGGBBYYRRG
+1RG2GB3BY4YR
+GGBBYYRRGGB
+G2BB3YY4RR1G
+
+level: Moving Targets
+par: 8
+goal: stars
+shots: 13
+misses: 5
+RRGGBBYYRRGG
+R1*1G2*2Y4G
+YYRRGGBBYYRR
+Y4RR*3BB*4R
+BBYYRRGGBBYY
+1B2Y3R4G1B2
+
+level: Slow Fuse
+par: 11
+misses: 5
+RRPPBBYYGGRR
+R1P5@33Y4GR
+YYGGRRPPBBYY
+Y4@2R1P5@3Y
+GGBBYYRRPPGG
+2G3B4Y1R5P2
+
+level: Frozen Smile
+par: 20
+misses: 6
+rrrrggggbbbb
+R1R1GG2GB3B
+yyyyrrrrgggg
+4Y4YRR1RG2G
+BBBBYYYYRRRR
+
+level: Quick Change
+par: 9
+shots: 15
+misses: 6
+R1G2B3Y4P5R1
+1G2B3Y4P5R1
+GGBBYYPPRRGG
+2B3Y4P5R1G2
+BBYYPPRRGGBB
+
+level: Melting Pot
+par: 16
+goal: score 3500
+misses: 5
+############
+R1G2B3Y4P5R
+GGBBYYPPRRGG
+2B3Y4P5R1G2
+YYPPRRGGBBYY
+PPRRGGBBYYP
+
+level: Masquerade
+par: 30
+goal: stars
+misses: 0
+timer: 13
+#R1R#YY#B3B#
+#R*R1YY3B*B
+##GG22G22G##
+#B*B4RR4Y*Y
+YY5P1BB1P5RR
+GGGrrrrrGGG
+
+// ===========================================================================
+world: Storm | Lightning clears a whole row
+
+level: First Strike
+tip: Lightning clears its whole row when anything next to it pops.
+par: 6
+misses: 7
+RRRGGGBBBRRR
+RRGGG=BBRRR
+BBBRRRGGGBBB
+GGBBBRRRGG=
+RRRYYYBBBGGG
+
+level: Lightning Rods
+par: 9
+misses: 6
+RRBBYYGGRRBB
+#R=B#Y#G=R#
+GGRRBBYYGGRR
+#B=Y#G#R=B#
+YYGGRRBBYYGG
+
+level: Star Storm
+par: 10
+goal: stars
+misses: 6
+RRGGBBYYRRGG
+RG*GBYYR*GG
+YYRRGGBBYYRR
+YR*GGBBY*RR
+####=###=###
+BBYYRRGGBBY
+GGBBYYRRGGBB
+
+level: Iron Clouds
+par: 15
+misses: 6
+RRYYBBGGRRYY
+####=######
+GGRRYYBBGGRR
+YYBBGGRRYYB
+######=#####
+BBGGRRYYBBG
+
+level: Charged Ice
+par: 10
+misses: 6
+rrggbbyyrrgg
+RGG=BYYRRGG
+yyrrggbbyyrr
+YRRGGBB=YRR
+BBYYRRGGBBYY
+GBBYYRRGGBB
+
+level: Short Circuit
+par: 10
+shots: 18
+misses: 6
+RRGGBBPPYYRR
+=GBBPPYYRR=
+PPYYRRGGBBPP
+YYRR=GBBPPY
+GGBBPPYYRRGG
+=BPPYYRRGG=
+
+level: Thunder Run
+par: 20
+misses: 0
+timer: 14
+RRGGBBYYRRGG
+RGGBBYYRRGG
+YYRRGGBBYYRR
+YRR=GGBB=YR
+BBYYRRGGBBYY
+
+level: Shifting Winds
+par: 12
+misses: 5
+R1GG2BB3YY4R
+RG=B2YYR=1G
+YY4RR1GG2BB3
+YRR1G=B2YY4
+BB3YY4RR1GG2
+
+level: Power Surge
+par: 13
+goal: score 4000
+misses: 6
+############
+RRGGBBYYRRG
+GGBBYYRRGGBB
+BBYYRRGGBBY
+YYRRGGBBYYRR
+###=###=###
+RRGGBBYYRRGG
+
+level: Eye of the Storm
+par: 27
+goal: stars
+misses: 0
+timer: 13
+#PPP#YY#BBB#
+#P*P1YY3B*B
+##GGGRRGGG##
+#B*BYRRY*Y#
+YYYY#BB#RRRR
+#ggg=RR=ggg
+BBYYRRPPYYBB
+GGRR1GG3BBY
+
+// ===========================================================================
+world: Clockwork | Pop them before they turn to stone
+
+level: Tick Tock
+tip: The number counts down with every shot. At zero the bubble turns to stone.
+par: 10
+misses: 7
+RRRGGGBBBRRR
+RRGGGBBBRRR
+BBBAAACCCBBB
+BBRRRGGGBBB
+GGGBBBRRRGGG
+
+level: Alarm Bells
+par: 11
+goal: stars
+misses: 6
+RRGGBBYYRR#G
+RG*GBBYY*RG
+CCYYRRGGBBAA
+YYRR*GG*BBY
+BBDDYRRYCCGG
+GBBYYAAGGBB
+
+level: Grandfather Clock
+par: 12
+misses: 6
+YYBBRRRRBBYY
+RYYBDDDBYYR
+RRYBCGGCBYRR
+GRRDGAAGDRG
+GGYBCGGCBYGG
+BGGYDDDYGGB
+BBRRYYYYRRBB
+YBBRREERRBY
+
+level: Frozen Minutes
+par: 14
+misses: 6
+RRGGBBYYRRGG
+rCCbDDyEErA
+GGBBYYRRGGBB
+gDDyEErAAgC
+BBYYRRGGBBYY
+BYYRRGGBBYY
+
+level: Late Shift
+par: 11
+shots: 18
+misses: 6
+PPRRGGPPRRGG
+PFFRAAGCCPP
+GGPPRRGGPPRR
+GCCPFFRAAGG
+RRGGPPRRGGPP
+
+level: Chain of Hours
+par: 12
+misses: 5
+RRBBGGYYRRBB
+RADBCCYE@BB
+GGYYR#BBGGYY
+GCEYAA@DBGG
+BBGG#RBBYYRR
+BDCGEEAADYR
+
+level: Two Minds
+par: 12
+misses: 6
+R1GG2BB3YY4R
+RADBCCYEARR
+YY4RR1GG2BB3
+YEARDDGCCBB
+BB3YY4RR1GG2
+
+level: Overtime
+par: 9
+misses: 0
+timer: 13
+RRYYPPBBGGRR
+RAAYFFBDGCR
+GGRRYYPPBBGG
+GCARYEFPDBG
+BBGGRRYYPPBB
+BDDGAAYEPFB
+
+level: Time Bank
+par: 15
+goal: score 9000
+misses: 6
+YYBBOOGGPPBB
+YEPBHOGCPFB
+OOGGPPBBOOGG
+OHCGFPDBHOG
+PPOOGGYYBBOO
+BDHOCGEYDBO
+GGPPYYOOGGPP
+
+level: Midnight
+par: 24
+goal: stars
+misses: 6
+PPPBB##YYPPP
+P*BBGYYG*PP
+PFFGGRRGGEEP
+RR*YYBBY*RR
+RAAPPGGPPDDR
+YYRBBPPBRYY
+BBEEGRRGCCBB
+
+// ===========================================================================
+world: Paint Shop | Pots splash their colour around
+
+level: First Splash
+tip: Pop a paint pot and it colours everything around it. Then pop the splash!
+par: 8
+misses: 7
+RRRGGGBBBRRR
+RRGGGBBBRRR
+GJGBKBRIRGGG
+BBKRRIGGJBB
+
+level: Spill
+par: 21
+misses: 6
+YYBBRRGGYYBB
+YBBRRGGYYBB
+RRJGYYBKRRGG
+RGGYYLBBRRG
+BBRIGGJYYBKB
+
+level: Drip Drip
+goal: stars
+par: 9
+misses: 6
+RRRBB##BBGGG
+R*RBBYYB*GG
+IRRYYLLYYGGJ
+BBKYYRRGGYY
+GGJBBRRBBIRR
+
+level: Frozen Paint
+par: 12
+misses: 6
+GGRRBBBBRRGG
+gRIbBKBbIRg
+RRGJGbbGJGRR
+BbKRRGRRKbB
+GGJRRBBRRJGG
+
+level: Artist's Choice
+par: 13
+misses: 6
+R1GGJ2BBK3RR
+RRGGBBBRRGG
+BBK1RRI2GGJ3
+GGRRJGBBKRR
+R1BB2GG3RRI1
+
+level: Last Drops
+par: 13
+shots: 21
+misses: 0
+PPGGYYYYGGPP
+PMGGYLYGGMP
+YYLPPGGPPLYY
+YYPMPGPMPYY
+GGJYYPPYYJGG
+
+level: Wet Paint
+par: 15
+misses: 6
+RR##BBBB##RR
+RIRYB@BYRIR
+YYLRRBBRRLYY
+BKBYY#YYBKB
+RRIBBYYBBIRR
+YYLRRBRRLYY
+
+level: Colour Run
+goal: score 4500
+par: 22
+misses: 6
+OOYYGGPPOOYY
+ONYLGJPMOOY
+GGPPOOYYGGPP
+GJPMONYLGGP
+YYOOGGPPYYOO
+YLOOGJPMYYO
+
+level: Big Canvas
+par: 24
+misses: 6
+RRGGBBYYPPRR
+RIGJBKYLPMR
+BBYYPPRRRRGG
+BKYLPMRIRIG
+PPRRRRGGBBYY
+
+level: Masterpiece
+goal: stars
+par: 16
+misses: 6
+RRRYY##YYBBB
+R*RYLYLYB*B
+IRGGYYYYGGBK
+GG*JPPPJ*GG
+PPMGGRRGGMPP
+BBPPRIRPPYY
+KBYYPPPPRRLY
+
+// ===========================================================================
+world: Gallery | A mix of everything, and a few pictures
+
+level: Tree Lights
+goal: stars
+par: 9
+misses: 6
+BBPPBBPPBBPP
+PPBBP*PBBPP
+BBPPBGGBPPBB
+PPBBGYGBBPP
+BBPPGRGGPPBB
+PPBGGYGGBPP
+BBPGG@GRGPBB
+PPBBPOPBBPP
+
+level: Cold Heart
+par: 10
+misses: 6
+YYGGYYGGYYGG
+YRRGYYYGRRY
+GRRRRGGRRRRG
+YRrrR=RrrRY
+GYRrrRRrrRYG
+YGRRrRrRRGY
+GGYYRRRRYYGG
+YYGGYRYGGYY
+
+level: Big Fish
+par: 12
+goal: score 7500
+misses: 6
+BBBGGGBBBGGG
+GGBBGGBBGGB
+BBPPOOBBGGOO
+GPYPOOOBGOO
+O#OO11OOPPOG
+BOPPOOPGBOO
+GGOOPPGGBBOO
+BBGGBB#GGBB
+
+level: Butterfly
+par: 15
+goal: stars
+misses: 6
+PP##YYYY##PP
+PP*PY#YP*PP
+PPPP2YY2PPPP
+GPPPP#PPPPG
+GGBBB##BBBGG
+GB*BB#BB*BG
+GGBBG##GBBGG
+
+level: Lift-off
+par: 14
+misses: 0
+timer: 13
+BBBBPPPPBBBB
+BBPPRRRPPBB
+BBPYRRRRYPBB
+PPBY#B#YBPP
+BBPPY==YPPBB
+PPBRY@YRBPP
+BBRRYYYYRRBB
+PPBBOOOBBPP
+
+level: Royal Crown
+par: 10
+shots: 18
+misses: 6
+PPPBBBPPPBBB
+BBPPBBBPPBB
+YPPYPYYPYPPY
+YRPYYRYYPRY
+Y3YRRrrRRY3Y
+YbYY=g=YYbY
+PPYYRYYRYYPP
+
+level: Snowman
+par: 10
+goal: stars
+misses: 6
+PPBBPPBBPPBB
+BBPPYYYPPBB
+PPBYYYYYYBPP
+BBPbybybPBB
+PPBBbOObBBPP
+BBPbr*rbPBB
+PPBbg*@gbBPP
+BBPbg*gbPBB
+
+level: Ladybird
+par: 10
+misses: 5
+GGYYGGYYGGYY
+YYGG###GGYY
+GGYR####RYGG
+YGRR@#@RRGY
+GRRRR##RRRRG
+YR@RR#RR@RY
+GGRRR##RRRGG
+YYGRR#RRGYY
+
+level: Sunrise Peak
+par: 13
+goal: score 7500
+misses: 0
+timer: 12
+BBPPBBPPBBPP
+PPBBPPBBYYP
+BBPPrBBPYYBB
+PPBrr#PPBBP
+BBg#Yr#BBOPP
+G2gO@OPOG2G
+GGGG=GGOO=GG
+
+level: Dragon
+par: 15
+goal: stars
+misses: 5
+YYYY##YY##RR
+#RRPPYYGGRR
+RRGG3YY3GGPP
+RG*GGOGG*GR
+PPGrrGGrrGPP
+PBG#Y@Y#GBP
+BBPG2OO2GPBB
+#*PPOBOPP*#
+BBYYRRPPRRYY

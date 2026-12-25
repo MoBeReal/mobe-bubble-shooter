@@ -1,6 +1,6 @@
 # MoBe Bubble Shooter
 
-A bubble shooter for Windows and Android with 40 levels in four worlds and an endless mode, written in Rust with [macroquad](https://macroquad.rs).
+A bubble shooter for Windows and Android with 90 levels in nine worlds, a daily challenge, and endless, relaxed and against-the-clock modes, written in Rust with [macroquad](https://macroquad.rs).
 
 ![A level in MoBe Bubble Shooter](docs/screenshot.png)
 
@@ -24,12 +24,13 @@ Match three or more of the same colour to pop them. Anything left hanging falls 
 
 | Control | Action |
 |---|---|
-| Mouse | Aim (the dotted line and outline show where the bubble will land) |
+| Mouse | Aim (the dotted line and outline show where the bubble will land, and rings mark what it would pop; arrows mark what would fall, and dots what a paint pot would colour) |
 | Mouse wheel | Nudge the aim half a degree per notch, for precise shots |
 | Left / Right arrows (or A / D) | Turn the aim; hold Shift for fine control |
 | Left click, Up, W or Enter | Shoot |
 | Right click / Space | Swap current and next bubble |
-| Esc | Pause (frees the mouse); from the pause screen you can quit to the menu |
+| Up / Down or Tab, then Enter | Choose buttons on the menus. Enter alone resumes, or goes to the next level |
+| Esc | Pause (frees the mouse); from the pause screen you can restart or quit to the menu |
 | M | Sound effects on/off |
 | N | Music on/off |
 | 1 / 2 / 3 / 0 | *Debug builds only:* load a bomb / rainbow / paint bubble; 0 wins the current level |
@@ -44,15 +45,25 @@ While you're playing, the mouse cursor is kept inside the game window so the aim
 | Lift your finger | Shoot |
 | Slide down to the cannon, then lift | Cancel the shot |
 | Tap the next or loaded bubble | Swap them |
+| Swipe sideways on the level list | Next or previous world |
 | Pause button, or Back | Pause; Back again resumes |
 | Back on the main menu | Leave the game |
 
-Leaving the app for any reason pauses the game. If Android closes the app while it's in the background, saved progress is kept but the game in progress is not.
+Leaving the app for any reason pauses the game. If Android closes the app while it's in the background, your game is still there next time.
+
+**Settings**, on the menu and the pause screen, has the music and sound volumes, **Colour symbols**, which marks each colour with its own shape for anyone who finds some colours hard to tell apart, and **Calm effects**, which turns off shaking and flashing.
 
 ## Modes
 
-- **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and stones start appearing in new rows after 5,000. Clearing the board gives +1,000 and a fresh set of rows.
-- **Levels**: 40 hand-made levels in four worlds (Basics, Stars, Ice and Fire, Pressure). Each world introduces a new idea and ends with a harder board. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par.
+- **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and new rows start to hold bombs after 4,000, stones after 5,000, paint pots after 7,000, ice after 10,000, chameleons after 12,000 and clocks after 20,000. The top of the screen shows what comes next. Clearing the board gives +1,000 and a fresh set of rows.
+- **Rush**: two minutes, starting with your first shot, to score as much as you can. Clearing eight or more bubbles with one shot wins three more seconds. Pausing stops the clock.
+- **Relaxed**: like Endless without the pressure. No new rows arrive and you can't lose; if the board gets too low, the lower part falls away. **Undo** (or Z) takes back your last shot.
+- **Levels**: 90 hand-made levels in nine worlds (Basics, Stars, Ice and Fire, Pressure, Chameleons, Storm, Clockwork, Paint Shop, Gallery). Each world introduces a new idea and ends with a harder board; the last one is a mix, and some of its boards are pictures. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one. After losing a level three times in a row, you can skip it.
+- **Daily challenge**: one new board every day, the same for everyone, with a theme for each weekday. Beat it in as few shots as you can, and come back each day to build a streak. **Copy result** puts a line about your win on the clipboard, to send to a friend. Once today's is done, the button opens the last seven, so you can catch up on ones you missed. A new day starts at midnight UTC.
+
+**Help** on the menu shows every special bubble and what it does. **Records** shows your best results, lifetime totals and awards.
+
+An unfinished game is kept if you close the game: choose the same mode or level to carry on. Quitting Endless, Relaxed or the daily challenge to the menu keeps it too, while quitting a level or Rush gives it up.
 
 ## Scoring
 
@@ -68,13 +79,17 @@ Leaving the app for any reason pauses the game. If Android closes the app while 
 
 Some levels add pressure:
 - **Shot limit**: lose if you run out of shots.
-- **Ceiling timer**: a new row drops every few seconds instead of after misses.
+- **Ceiling timer**: a new row drops every few seconds instead of after misses. The clock starts with your first shot.
 
 ## Board bubbles
 
 - **Star**: can't be matched; it's freed when it drops. Worth 100 points.
 - **Ice**: a coloured bubble that won't match until a pop right next to it thaws it.
 - **Board bomb**: goes off when anything next to it is destroyed, clearing its neighbours. Bombs set each other off in chains.
+- **Chameleon**: a coloured bubble that changes colour after every shot. The dots on it show which colour comes next.
+- **Lightning**: clears its whole row, stones included, when anything next to it is destroyed.
+- **Clock**: a coloured bubble with a number that counts down with every shot. At zero it turns to stone.
+- **Paint pot**: a coloured bubble with a drop on it. When it pops, the coloured bubbles right next to it take its colour.
 - **Stone**: can't be matched; it falls when cut loose or when a bomb hits it.
 
 ## Special bubbles
@@ -101,8 +116,12 @@ Clearing 8 or more bubbles with one shot earns a special as your next bubble. Th
 | `src/audio.rs` | Sound effects, synthesized in code at start-up (no asset files) |
 | `src/music.rs` | The background music, composed and synthesized in code |
 | `src/levels.rs` | Loads and checks `assets/levels.txt` (worlds, goals, limits, par) |
+| `src/daily.rs` | Builds each day's challenge from the date |
+| `src/dice.rs` | The random numbers behind the rules |
+| `src/awards.rs` | Awards and what earns them |
 | `src/bot.rs` | Automated test player and balance reports (test builds only) |
-| `src/save.rs` | Best scores, unlocked levels and the sound and music settings |
+| `src/save.rs` | Best scores, unlocked levels and the settings |
+| `src/resume.rs` | Unfinished games, kept so they can be continued |
 | `src/ui.rs` | Crisp text at any window size, buttons, input |
 
 ### Building for Android
@@ -126,13 +145,14 @@ To try the phone layout on a computer, run a debug build with `MOBE_PHONE=1` set
 
 ### Music
 
-The tune is original to this game and generated when it starts, so there's no audio file. The notes are at the top of `src/music.rs`, and its volume is `MUSIC_VOLUME` in `src/config.rs`. To hear it on its own, run `cargo test --release export_music -- --ignored`, which writes `target/music.wav`.
+The two tunes are original to this game and generated when it starts, so there's no audio file. A calmer one plays in Relaxed and from world 4 on. The notes are at the top of `src/music.rs`, and the volume is `MUSIC_VOLUME` in `src/config.rs`. To hear them on their own, run `cargo test --release export_music -- --ignored`, which writes `target/music-day.wav` and `target/music-night.wav`.
 
 ### Making levels
 
-All levels live in `assets/levels.txt`, a plain text file that's built into the game. The comment at the top of that file explains the format. Each level has a short header (name, goal, misses, shots, timer, par) followed by its board. Board letters:
+All levels live in `assets/levels.txt`, a plain text file that's built into the game. The comment at the top of that file explains the format. Each level has a short header (name, goal, misses, shots, timer, par, and an optional tip shown until the first shot) followed by its board. Board letters:
 - `R G B Y P O`: colours; lowercase is the same colour frozen in ice.
-- `*`: star. `@`: bomb. `#`: stone. `.`: empty.
+- `1 2 3 4 5 6`: chameleons that start as those colours.
+- `*`: star. `@`: bomb. `=`: lightning. `#`: stone. `.`: empty.
 
 `cargo test` checks every level: row lengths, every bubble attached to the top, the goal matching the board, and some way to lose.
 
@@ -144,7 +164,7 @@ All levels live in `assets/levels.txt`, a plain text file that's built into the 
 cargo test --release balance_report -- --ignored --nocapture
 ```
 
-This plays every level 24 times at each skill. For each level it reports the win rate, typical and 80th-percentile shots, and suggested par and shot limits. `BOT_RUNS=50` changes the number of runs; `BOT_WORLD=3` checks one world only. `score_curve` shows how points build up on score levels, which helps when choosing targets. The pars and limits in `levels.txt` came from these reports.
+This plays every level 24 times at each skill. For each level it reports the win rate, typical and 80th-percentile shots, and suggested par and shot limits. `BOT_RUNS=50` changes the number of runs; `BOT_WORLD=3` checks one world only. `daily_report` does the same for the daily challenge's weekday themes. `score_curve` shows how points build up on score levels, which helps when choosing targets. The pars and limits in `levels.txt` came from these reports.
 
 ### Graphics
 
@@ -168,7 +188,7 @@ Tuning starts in `gfx.rs`: bloom threshold (`BRIGHT`), `bloom_amount`, vignette 
 - Android: the app's private storage, removed if you uninstall the app
 - macOS/Linux: `~/.local/share/bubble_shooter/save.txt`
 
-Delete it to reset progress.
+Delete it to reset progress. Unfinished games are in `endless.txt`, `relaxed.txt`, `level.txt` and `daily.txt` next to it.
 
 ### Linux note
 
