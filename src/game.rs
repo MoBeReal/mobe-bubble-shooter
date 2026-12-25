@@ -644,7 +644,7 @@ impl Game {
                 Ammo::Paint(k) => {
                     repainted = self.paint_group(r, c, pos);
                     for &(r, c) in &repainted {
-                        grid.cells[r][c] = Cell::Color(k);
+                        grid.cells[r][c] = grid.cells[r][c].painted(k);
                     }
                     k
                 }
@@ -693,7 +693,7 @@ impl Game {
             }
             Ammo::Paint(k) => {
                 for (gr, gc) in self.paint_group(r, c, pos) {
-                    self.grid.cells[gr][gc] = Cell::Color(k);
+                    self.grid.cells[gr][gc] = self.grid.cells[gr][gc].painted(k);
                     self.fx.sparks(self.grid.cell_pos(gr, gc), palette(k), 2);
                 }
                 self.place(r, c, k, pos);
@@ -794,6 +794,23 @@ impl Game {
         }
         if !thawed.is_empty() {
             audio.play(Sfx::Crack);
+        }
+        // Paint pots splash whatever coloured bubbles are left around them.
+        let mut splashed = false;
+        for &(r, c) in &order {
+            let Cell::Pot(k) = self.grid.cells[r][c] else { continue };
+            for (nr, nc) in self.grid.neighbors(r, c) {
+                let cell = self.grid.cells[nr][nc];
+                if !doomed[nr][nc] && cell.matches_as().is_some_and(|old| old != k) {
+                    self.grid.cells[nr][nc] = cell.painted(k);
+                    self.fx.sparks(self.grid.cell_pos(nr, nc), palette(k), 5);
+                }
+            }
+            self.fx.ring(self.grid.cell_pos(r, c), R * 1.5, palette(k), 0.45);
+            splashed = true;
+        }
+        if splashed {
+            audio.play(Sfx::Paint);
         }
         for (i, &p) in blasts.iter().enumerate() {
             self.fx.blast(p, i as f32 * 0.08);
@@ -1432,6 +1449,18 @@ mod tests {
         let mut g = Game::new(Mode::Endless);
         g.shoot_instant(1.5, &Audio::silent());
         assert!(!g.can_undo());
+    }
+
+    #[test]
+    fn a_popped_pot_paints_its_neighbours() {
+        let mut g = Game::new(Mode::Endless);
+        // The pot (0, 2) pops with the reds. Around it: ice, a clock, a stone and another pot.
+        g.grid = Grid::from_layout(&["RRIKBBGGGGGG", "BC#GGGGGGGG", "BBBB........"]).unwrap();
+        g.clear(vec![(0, 0), (0, 1), (0, 2)], Vec2::ZERO, &Audio::silent());
+        assert_eq!(g.grid.cells[0][2], Cell::Empty);
+        assert_eq!(g.grid.cells[0][3], Cell::Pot(0), "a pot takes the colour and stays a pot");
+        assert_eq!((g.grid.cells[1][1], g.grid.cells[1][2]), (Cell::Color(0), Cell::Stone));
+        assert_eq!((g.grid.cells[0][4], g.grid.cells[1][3]), (Cell::Color(2), Cell::Color(1)), "only right next to it");
     }
 
     #[test]

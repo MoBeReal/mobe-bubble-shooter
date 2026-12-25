@@ -17,6 +17,7 @@
 //                 on the board after every shot
 //   A C D E F H   clocks: red green blue yellow purple orange bubbles that turn
 //                 to stone after 9 shots
+//   I J K L M N   paint pots of those colours: popping one paints its neighbours
 //   *             star (free it by dropping or blasting it)
 //   @             bomb (goes off when anything next to it is destroyed)
 //   =             lightning (clears its whole row when anything next to it is destroyed)
@@ -766,6 +767,107 @@ RR*YYBBY*RR
 RAAPPGGPPDDR
 YYRBBPPBRYY
 BBEEGRRGCCBB
+
+// ===========================================================================
+world: Paint Shop | Pots splash their colour around
+
+level: First Splash
+tip: Pop a paint pot and it colours everything around it. Then pop the splash!
+par: 8
+misses: 7
+RRRGGGBBBRRR
+RRGGGBBBRRR
+GJGBKBRIRGGG
+BBKRRIGGJBB
+
+level: Spill
+par: 21
+misses: 6
+YYBBRRGGYYBB
+YBBRRGGYYBB
+RRJGYYBKRRGG
+RGGYYLBBRRG
+BBRIGGJYYBKB
+
+level: Drip Drip
+goal: stars
+par: 9
+misses: 6
+RRRBB##BBGGG
+R*RBBYYB*GG
+IRRYYLLYYGGJ
+BBKYYRRGGYY
+GGJBBRRBBIRR
+
+level: Frozen Paint
+par: 12
+misses: 6
+GGRRBBBBRRGG
+gRIbBKBbIRg
+RRGJGbbGJGRR
+BbKRRGRRKbB
+GGJRRBBRRJGG
+
+level: Artist's Choice
+par: 13
+misses: 6
+R1GGJ2BBK3RR
+RRGGBBBRRGG
+BBK1RRI2GGJ3
+GGRRJGBBKRR
+R1BB2GG3RRI1
+
+level: Last Drops
+par: 13
+shots: 21
+misses: 0
+PPGGYYYYGGPP
+PMGGYLYGGMP
+YYLPPGGPPLYY
+YYPMPGPMPYY
+GGJYYPPYYJGG
+
+level: Wet Paint
+par: 15
+misses: 6
+RR##BBBB##RR
+RIRYB@BYRIR
+YYLRRBBRRLYY
+BKBYY#YYBKB
+RRIBBYYBBIRR
+YYLRRBRRLYY
+
+level: Colour Run
+goal: score 4500
+par: 22
+misses: 6
+OOYYGGPPOOYY
+ONYLGJPMOOY
+GGPPOOYYGGPP
+GJPMONYLGGP
+YYOOGGPPYYOO
+YLOOGJPMYYO
+
+level: Big Canvas
+par: 24
+misses: 6
+RRGGBBYYPPRR
+RIGJBKYLPMR
+BBYYPPRRRRGG
+BKYLPMRIRIG
+PPRRRRGGBBYY
+
+level: Masterpiece
+goal: stars
+par: 16
+misses: 6
+RRRYY##YYBBB
+R*RYLYLYB*B
+IRGGYYYYGGBK
+GG*JPPPJ*GG
+PPMGGRRGGMPP
+BBPPRIRPPYY
+KBYYPPPPRRLY
 
 // ===========================================================================
 world: Gallery | A mix of everything, and a few pictures
