@@ -135,7 +135,7 @@ The tune is original to this game and generated when it starts, so there's no au
 
 ### Making levels
 
-All levels live in `assets/levels.txt`, a plain text file that's built into the game. The comment at the top of that file explains the format. Each level has a short header (name, goal, misses, shots, timer, par) followed by its board. Board letters:
+All levels live in `assets/levels.txt`, a plain text file that's built into the game. The comment at the top of that file explains the format. Each level has a short header (name, goal, misses, shots, timer, par, and an optional tip shown until the first shot) followed by its board. Board letters:
 - `R G B Y P O`: colours; lowercase is the same colour frozen in ice.
 - `*`: star. `@`: bomb. `#`: stone. `.`: empty.
 

@@ -6,6 +6,7 @@
 //   misses: N    non-popping shots before a new row drops (0 = never; default 6)
 //   shots: N     total shots allowed (0 or absent = unlimited)
 //   timer: N     the ceiling drops one row every N seconds (0 or absent = off)
+//   tip: Text    a hint shown until the first shot, for new ideas
 //   par: N       shots for a 3-star finish (absent = any win gets 3 stars)
 //
 // Board rows: row 1 has 12 cells, row 2 has 11 (offset half a bubble right),
@@ -24,6 +25,7 @@
 world: Basics | Match three, drop the rest
 
 level: Warm-up
+tip: Match three or more of a colour to pop them. Finish in few shots to earn three stars.
 par: 8
 misses: 8
 RRRGGGBBBRRR
@@ -32,6 +34,7 @@ BBBRRRGGGBBB
 BBRRRGGGBBB
 
 level: Hanging Gardens
+tip: Anything left hanging falls. Cut the vines near the top and the rest comes down.
 par: 5
 misses: 7
 ############
@@ -75,6 +78,7 @@ misses: 6
 ...YYYYY...
 
 level: Stone Shelf
+tip: Stones never match. Cut them loose, or hit them with a bomb.
 par: 13
 misses: 6
 ##BBYYYYBB##
@@ -128,6 +132,7 @@ YPRGBYPRGBY
 world: Stars | Free every star by cutting it loose
 
 level: First Star
+tip: Stars can't be matched. Pop what holds them up and they drop free.
 par: 4
 goal: stars
 misses: 8
@@ -178,6 +183,7 @@ BBRRYYBBRRY
 RRYYBBRRYYBB
 
 level: Score Rush
+tip: Pop with every shot: each hit in a row is worth more, up to three times the points.
 par: 14
 goal: score 1300
 misses: 6
@@ -234,6 +240,7 @@ GGGRRRRRGGG
 world: Ice and Fire | Thaw the frozen, light the fuses
 
 level: Thin Ice
+tip: Frozen bubbles don't match. Pop something right next to them to thaw them.
 par: 5
 misses: 7
 RRRRGGGGBBBB
@@ -242,6 +249,7 @@ rrrrggggbbbb
 RRRGGGGBBBB
 
 level: First Fuse
+tip: Bombs go off when anything next to them pops, and set each other off.
 par: 9
 misses: 7
 RRRRGGGGBBBB
@@ -328,6 +336,7 @@ GGGGBBBBGGG
 world: Pressure | Limited shots and a falling ceiling
 
 level: Ticking Ceiling
+tip: Here the clock pushes the board down, not your misses. Keep shooting!
 par: 7
 misses: 0
 timer: 14
@@ -337,6 +346,7 @@ GGBBYYRRGGBB
 GBBYYRRGGBB
 
 level: Count Your Shots
+tip: You only have a few shots. Swap the two bubbles to make each one count.
 par: 8
 shots: 11
 misses: 6

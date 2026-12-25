@@ -97,6 +97,26 @@ pub fn text_shadowed(s: &str, cx: f32, y: f32, size: f32, anim: f32, color: Colo
     text_centered_ex(s, cx, y, size, anim, color);
 }
 
+/// Breaks `s` into lines no wider than `width`.
+pub fn wrap(s: &str, size: f32, width: f32) -> Vec<String> {
+    wrap_by(s, width, |line| text_width(line, size))
+}
+
+fn wrap_by(s: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in s.split_whitespace() {
+        if let Some(last) = lines.last_mut() {
+            let longer = format!("{last} {word}");
+            if measure(&longer) <= width {
+                *last = longer;
+                continue;
+            }
+        }
+        lines.push(word.to_string());
+    }
+    lines
+}
+
 pub fn text_right(s: &str, right: f32, y: f32, size: f32, color: Color) {
     text(s, right - text_width(s, size), y, size, color);
 }
@@ -159,4 +179,17 @@ pub fn button(r: Rect, label: &str, size: f32, input: &Input, enabled: bool) -> 
     let fg = if enabled { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.35) };
     text_shadowed(label, body.x + body.w / 2.0, body.y + body.h / 2.0 + size * 0.36, size, 1.0, fg);
     hover && input.left
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_wraps_between_words_only() {
+        let wrap = |s: &str, w: f32| wrap_by(s, w, |l| l.len() as f32);
+        assert_eq!(wrap("one two three", 7.0), ["one two", "three"]);
+        assert_eq!(wrap("extraordinary one", 5.0), ["extraordinary", "one"]);
+        assert!(wrap("", 5.0).is_empty());
+    }
 }

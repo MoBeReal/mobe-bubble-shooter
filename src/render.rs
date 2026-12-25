@@ -316,8 +316,12 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
         ui::text_shadowed(&p.text, p.pos.x, p.pos.y, p.size, p.scale(), with_alpha(p.color, a));
     }
 
+    draw_tip(g);
+
     if touch_mode() {
         draw_touch_controls(g);
+    } else if let Some(what) = special_help(g) {
+        ui::text_centered(what, VW / 2.0, VH - 10.0, 13.0, with_alpha(ACCENT, 0.85));
     } else {
         ui::text_centered(
             "Click/Up shoot   Arrows/wheel aim   Space swap   Esc pause",
@@ -337,6 +341,34 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
     }
 }
 
+/// The level's tip, on a card between the board and the cannon until the first shot.
+fn draw_tip(g: &Game) {
+    let Mode::Level(i) = g.mode else { return };
+    let tip = &levels::all()[i].tip;
+    if tip.is_empty() || g.shots > 0 || g.status != Status::Playing {
+        return;
+    }
+    let a = (g.fx.time * 3.0).clamp(0.0, 1.0);
+    let lines = ui::wrap(tip, 16.0, 330.0);
+    let h = lines.len() as f32 * 22.0 + 22.0;
+    let card = Rect::new(55.0, death_line_y() - 22.0 - h, VW - 110.0, h);
+    ui::rounded_rect(card, 14.0, with_alpha(PANEL, 0.85 * a));
+    for (n, line) in lines.iter().enumerate() {
+        ui::text_centered(line, VW / 2.0, card.y + 27.0 + n as f32 * 22.0, 16.0, Color::new(1.0, 1.0, 1.0, 0.9 * a));
+    }
+}
+
+/// What the loaded special bubble does.
+fn special_help(g: &Game) -> Option<&'static str> {
+    match g.current {
+        _ if g.shot.is_some() || g.status != Status::Playing => None,
+        Ammo::Color(_) => None,
+        Ammo::Bomb => Some("Bomb: blasts everything inside the circle, stones too"),
+        Ammo::Rainbow => Some("Rainbow: turns into the colour that pops the most"),
+        Ammo::Paint(_) => Some("Paint: recolours the group it hits"),
+    }
+}
+
 /// The pause button and a short hint, on a phone.
 fn draw_touch_controls(g: &Game) {
     let r = pause_button();
@@ -353,6 +385,8 @@ fn draw_touch_controls(g: &Game) {
         ui::text_centered("Lift now to cancel", VW / 2.0, y, 16.0, ACCENT);
     } else if g.shots < 2 {
         ui::text_centered("Slide to aim, lift to shoot", VW / 2.0, y, 16.0, Color::new(1.0, 1.0, 1.0, 0.6));
+    } else if let Some(what) = special_help(g) {
+        ui::text_centered(what, VW / 2.0, y, 13.0, with_alpha(ACCENT, 0.85));
     }
 }
 

@@ -26,6 +26,8 @@ pub struct Level {
     pub timer: f32,
     /// Shots for a 3-star finish; 0 = any win earns 3 stars.
     pub par: u32,
+    /// Shown over the board until the first shot; empty = none.
+    pub tip: String,
     pub rows: Vec<String>,
 }
 
@@ -135,6 +137,7 @@ pub fn parse(src: &str) -> Result<Catalog, String> {
                         shots: None,
                         timer: 0.0,
                         par: 0,
+                        tip: String::new(),
                         rows: Vec::new(),
                     });
                     continue;
@@ -157,6 +160,7 @@ pub fn parse(src: &str) -> Result<Catalog, String> {
                 "shots" => level.shots = Some(num()?).filter(|&s| s > 0),
                 "timer" => level.timer = num()? as f32,
                 "par" => level.par = num()?,
+                "tip" => level.tip = value.to_string(),
                 other => return Err(err(&format!("unknown setting '{other}'"))),
             }
         } else {
