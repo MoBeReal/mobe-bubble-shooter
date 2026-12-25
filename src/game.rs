@@ -135,8 +135,10 @@ pub struct Game {
     /// Where the current aim would land, and dots along the way.
     pub preview: Option<(usize, usize)>,
     pub aim_path: Vec<Vec2>,
-    /// Bubbles the aimed shot would pop, blast or repaint.
+    /// Bubbles the aimed shot would pop, blast or repaint, and those that
+    /// would fall as a result.
     pub targets: Vec<(usize, usize)>,
+    pub falling: Vec<(usize, usize)>,
     /// Touch: a finger is aiming, so the guide is shown.
     pub aiming: bool,
     /// Touch: the finger has slid down to where lifting it won't shoot.
@@ -152,6 +154,9 @@ pub struct Game {
     /// Relaxed: the game as it was before the last shot.
     before_shot: Option<Box<Game>>,
 }
+
+/// Rows and columns of some bubbles.
+type Cells = Vec<(usize, usize)>;
 
 /// What the finger took hold of when it touched down.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -233,6 +238,7 @@ impl Game {
             preview: None,
             aim_path: Vec::new(),
             targets: Vec::new(),
+            falling: Vec::new(),
             aiming: false,
             cancelling: false,
             grab: Grab::Nothing,
@@ -604,6 +610,7 @@ impl Game {
     fn compute_preview(&mut self) {
         self.aim_path.clear();
         self.targets.clear();
+        self.falling.clear();
         self.preview = None;
         let mut pos = shooter_pos();
         let mut dir = self.aim_dir();
@@ -612,7 +619,7 @@ impl Game {
             if self.grid.hits(pos) {
                 self.preview = self.grid.snap_cell(pos);
                 if let Some(cell) = self.preview {
-                    self.targets = self.targets_at(cell, pos);
+                    (self.targets, self.falling) = self.outcome_at(cell, pos);
                 }
                 return;
             }
@@ -622,25 +629,43 @@ impl Game {
         }
     }
 
-    /// What the loaded bubble would hit if it landed at `pos` in the empty
-    /// `cell`: the group it would pop, a bomb's blast, or the group that paint
-    /// would recolour. Empty if it would only stick.
-    fn targets_at(&self, (r, c): (usize, usize), pos: Vec2) -> Vec<(usize, usize)> {
-        let k = match self.current {
-            Ammo::Bomb => return self.cells_within(self.grid.cell_pos(r, c), BOMB_RADIUS),
-            Ammo::Paint(_) => return self.paint_group(r, c, pos),
-            Ammo::Rainbow => self.best_neighbor_color(r, c),
-            Ammo::Color(k) => Some(k),
-        };
-        let Some(k) = k else { return Vec::new() };
+    /// What the loaded bubble would do if it landed at `pos` in the empty
+    /// `cell`: the bubbles it would pop, blast or repaint, and those that
+    /// would then fall. Both empty if it would only stick.
+    fn outcome_at(&self, (r, c): (usize, usize), pos: Vec2) -> (Cells, Cells) {
         let mut grid = self.grid.clone();
-        grid.cells[r][c] = Cell::Color(k);
-        let mut group = grid.group(r, c);
-        if group.len() < 3 {
-            return Vec::new();
+        let nothing = (Vec::new(), Vec::new());
+        let seed = if self.current == Ammo::Bomb {
+            grid.cells_within(grid.cell_pos(r, c), BOMB_RADIUS)
+        } else {
+            let mut repainted = Vec::new();
+            let k = match self.current {
+                Ammo::Color(k) => k,
+                Ammo::Paint(k) => {
+                    repainted = self.paint_group(r, c, pos);
+                    for &(r, c) in &repainted {
+                        grid.cells[r][c] = Cell::Color(k);
+                    }
+                    k
+                }
+                _ => match self.best_neighbor_color(r, c) {
+                    Some(k) => k,
+                    None => return nothing,
+                },
+            };
+            grid.cells[r][c] = Cell::Color(k);
+            let group = grid.group(r, c);
+            if group.len() < 3 {
+                return (repainted, Vec::new());
+            }
+            group
+        };
+        let mut hit = grid.chain(seed);
+        for &(r, c) in &hit {
+            grid.cells[r][c] = Cell::Empty;
         }
-        group.retain(|&cell| cell != (r, c));
-        group
+        hit.retain(|&cell| cell != (r, c));
+        (hit, grid.floating())
     }
 
     // ----- Landing and resolution ------------------------------------------------
@@ -653,7 +678,7 @@ impl Game {
         let mut cleared: Vec<(usize, usize)> = Vec::new();
         match ammo {
             Ammo::Bomb => {
-                cleared = self.cells_within(cp, BOMB_RADIUS);
+                cleared = self.grid.cells_within(cp, BOMB_RADIUS);
                 audio.play(Sfx::Bomb);
                 self.fx.explosion(cp);
             }
@@ -699,13 +724,6 @@ impl Game {
         self.after_move(audio);
     }
 
-    fn cells_within(&self, centre: Vec2, radius: f32) -> Vec<(usize, usize)> {
-        self.grid
-            .all_cells()
-            .filter(|&(r, c)| self.grid.cells[r][c].occupied() && self.grid.cell_pos(r, c).distance(centre) <= radius)
-            .collect()
-    }
-
     fn place(&mut self, r: usize, c: usize, k: u8, impact: Vec2) {
         self.grid.cells[r][c] = Cell::Color(k);
         let from = impact - self.grid.cell_pos(r, c);
@@ -749,32 +767,15 @@ impl Game {
     /// destroyed; board bombs next to anything destroyed go off in a chain; ice
     /// next to the destruction thaws; then anything left hanging drops.
     fn clear(&mut self, seed: Vec<(usize, usize)>, impact: Vec2, audio: &Audio) {
+        let mut order = self.grid.chain(seed);
         let mut doomed = [[false; COLS]; ROWS];
-        let mut order: Vec<(usize, usize)> = Vec::new();
-        let mut blasts: Vec<Vec2> = Vec::new();
-        let mut bolts: Vec<Vec2> = Vec::new();
-        let mut queue = seed;
-        while let Some((r, c)) = queue.pop() {
-            if doomed[r][c] || !self.grid.cells[r][c].occupied() {
-                continue;
-            }
+        for &(r, c) in &order {
             doomed[r][c] = true;
-            order.push((r, c));
-            if self.grid.cells[r][c] == Cell::Bomb {
-                let p = self.grid.cell_pos(r, c);
-                blasts.push(p);
-                queue.extend(self.cells_within(p, BOARD_BOMB_RADIUS));
-            }
-            if self.grid.cells[r][c] == Cell::Bolt {
-                bolts.push(self.grid.cell_pos(r, c));
-                queue.extend((0..self.grid.row_len(r)).map(|c| (r, c)));
-            }
-            for (nr, nc) in self.grid.neighbors(r, c) {
-                if matches!(self.grid.cells[nr][nc], Cell::Bomb | Cell::Bolt) && !doomed[nr][nc] {
-                    queue.push((nr, nc));
-                }
-            }
         }
+        let places = |kind: Cell| -> Vec<Vec2> {
+            order.iter().filter(|&&(r, c)| self.grid.cells[r][c] == kind).map(|&(r, c)| self.grid.cell_pos(r, c)).collect()
+        };
+        let (blasts, bolts) = (places(Cell::Bomb), places(Cell::Bolt));
 
         // Thaw ice touching the destruction (ice inside a blast is destroyed instead).
         let mut thawed = Vec::new();
@@ -1205,13 +1206,13 @@ mod tests {
         g.grid.cells[0][3] = Cell::Color(1);
         let at = g.grid.cell_pos(0, 2);
         g.current = Ammo::Color(0);
-        assert_eq!(g.targets_at((0, 2), at).len(), 2);
+        assert_eq!(g.outcome_at((0, 2), at).0.len(), 2);
         g.current = Ammo::Rainbow;
-        assert_eq!(g.targets_at((0, 2), at).len(), 2);
+        assert_eq!(g.outcome_at((0, 2), at).0.len(), 2);
         g.current = Ammo::Color(1); // only two green: it would just stick
-        assert!(g.targets_at((0, 2), at).is_empty());
+        assert!(g.outcome_at((0, 2), at).0.is_empty());
         g.current = Ammo::Bomb;
-        assert_eq!(g.targets_at((0, 2), at).len(), 3);
+        assert_eq!(g.outcome_at((0, 2), at).0.len(), 3);
     }
 
     #[test]
@@ -1462,6 +1463,40 @@ mod tests {
         // In time, it pops like any other bubble of its colour.
         land(&mut g, 2, 0);
         assert!(!g.grid.cells[0][0].occupied() && !g.grid.cells[0][1].occupied());
+    }
+
+    #[test]
+    fn the_aim_shows_exactly_what_a_shot_does() {
+        let luck = Dice::new(5);
+        let mut checked = 0;
+        for i in 0..levels::all().len() {
+            let mut g = Game::with_dice(Mode::Level(i), Dice::new(i as u64));
+            g.misses_per_row = 0;
+            for _ in 0..25 {
+                g.current = match luck.roll(6) {
+                    0 => Ammo::Bomb,
+                    1 => Ammo::Rainbow,
+                    2 => Ammo::Paint(g.pick_color()),
+                    _ => g.current,
+                };
+                let pos = g.trace(MIN_ANGLE + luck.roll(1000) as f32 / 1000.0 * (PI - 2.0 * MIN_ANGLE)).unwrap();
+                let Some(cell) = g.grid.snap_cell(pos) else { break };
+                let (hit, falling) = g.outcome_at(cell, pos);
+                let before = g.grid.clone();
+                let (ammo, score) = (g.current, g.score);
+                g.land(pos, ammo, &Audio::silent());
+                if g.status != Status::Playing {
+                    break;
+                }
+                let cleared = g.score > score;
+                for (r, c) in before.all_cells().filter(|&(r, c)| before.cells[r][c].occupied()) {
+                    let shown = hit.contains(&(r, c)) || falling.contains(&(r, c));
+                    assert_eq!(!g.grid.cells[r][c].occupied(), shown && cleared, "level {i}, {ammo:?} at {cell:?}, bubble {r},{c}");
+                }
+                checked += cleared as u32;
+            }
+        }
+        assert!(checked > 200, "only {checked} shots cleared anything");
     }
 
     #[test]

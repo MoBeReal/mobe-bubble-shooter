@@ -350,6 +350,13 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
             gfx::glow(p, R * 1.5, Color::new(1.0, 1.0, 1.0, 0.12 + 0.12 * pulse));
             draw_circle_lines(p.x, p.y, R - 1.5, 2.0, Color::new(1.0, 1.0, 1.0, 0.5 + 0.35 * pulse));
         }
+        // A small arrow on those that would fall with them.
+        for &(r, c) in &g.falling {
+            let p = g.grid.cell_pos(r, c) + g.fx.offset[r][c] + shake + vec2(0.0, (t * 6.0).sin() * 1.5);
+            draw_circle(p.x, p.y, R * 0.42, Color::new(0.05, 0.07, 0.12, 0.45));
+            let w = Color::new(1.0, 1.0, 1.0, 0.9);
+            draw_triangle(p + vec2(-5.0, -2.5), p + vec2(5.0, -2.5), p + vec2(0.0, 5.0), w);
+        }
         if let Some((r, c)) = g.preview {
             let p = g.grid.cell_pos(r, c) + shake;
             let pulse = 0.5 + 0.5 * (t * 6.0).sin();

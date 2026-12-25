@@ -219,6 +219,39 @@ impl Grid {
             .collect()
     }
 
+    pub fn cells_within(&self, centre: Vec2, radius: f32) -> Vec<(usize, usize)> {
+        self.all_cells()
+            .filter(|&(r, c)| self.cells[r][c].occupied() && self.cell_pos(r, c).distance(centre) <= radius)
+            .collect()
+    }
+
+    /// Everything destroyed when `seed` is: bombs and lightning touching the
+    /// destruction go off too, and set off others.
+    pub fn chain(&self, seed: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+        let mut doomed = [[false; COLS]; ROWS];
+        let mut order = Vec::new();
+        let mut queue = seed;
+        while let Some((r, c)) = queue.pop() {
+            if doomed[r][c] || !self.cells[r][c].occupied() {
+                continue;
+            }
+            doomed[r][c] = true;
+            order.push((r, c));
+            if self.cells[r][c] == Cell::Bomb {
+                queue.extend(self.cells_within(self.cell_pos(r, c), BOARD_BOMB_RADIUS));
+            }
+            if self.cells[r][c] == Cell::Bolt {
+                queue.extend((0..self.row_len(r)).map(|c| (r, c)));
+            }
+            for (nr, nc) in self.neighbors(r, c) {
+                if matches!(self.cells[nr][nc], Cell::Bomb | Cell::Bolt) && !doomed[nr][nc] {
+                    queue.push((nr, nc));
+                }
+            }
+        }
+        order
+    }
+
     pub fn colors_present(&self) -> Vec<u8> {
         let mut present = [false; MAX_COLORS];
         for (r, c) in self.all_cells() {
