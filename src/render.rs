@@ -473,7 +473,7 @@ fn draw_particles(g: &Game, shake: Vec2) {
             Kind::Bolt => {
                 // Redrawn with new corners a few times, so it flickers.
                 let frame = if calm() { 0 } else { (k * 5.0) as u32 } + p.rot as u32 * 8;
-                let y = |i: u32| p.pos.y + if i % 12 == 0 { 0.0 } else { (hash(i, frame) - 0.5) * 26.0 };
+                let y = |i: u32| p.pos.y + if i.is_multiple_of(12) { 0.0 } else { (hash(i, frame) - 0.5) * 26.0 };
                 for (width, a) in [(9.0, 0.25), (3.5, 0.95)] {
                     for i in 0..12u32 {
                         let x = |i: u32| i as f32 * VW / 12.0;
@@ -874,7 +874,7 @@ fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
 
 pub fn pause_overlay(input: &Input) -> Option<PauseAction> {
     dim(0.6);
-    placed(0.5, input, |input| pause_panel(input))
+    placed(0.5, input, pause_panel)
 }
 
 fn pause_panel(input: &Input) -> Option<PauseAction> {

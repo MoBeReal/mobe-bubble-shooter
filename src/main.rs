@@ -448,8 +448,9 @@ async fn main() {
                     resume::forget(Slot::of(game.mode));
                     save.totals.add(game.tally);
                     record(&mut save, game);
-                    if let (Mode::Level(i), Status::Lost) = (game.mode, game.status) {
-                        losses = (i, if losses.0 == i { losses.1 + 1 } else { 1 });
+                    if let Mode::Level(i) = game.mode {
+                        let before = if losses.0 == i { losses.1 } else { 0 };
+                        losses = (i, if game.status == Status::Lost { before + 1 } else { 0 });
                     }
                     let counts = game.mode == Mode::Endless || game.status == Status::Won;
                     *new_best = counts && game.score > *old_best;
