@@ -42,6 +42,7 @@ enum Screen {
     LevelSelect { page: usize },
     Records,
     Awards,
+    Help,
     Play {
         game: Box<Game>,
         recorded: bool,
@@ -370,6 +371,10 @@ async fn main() {
                     audio.play(Sfx::Click);
                     next = Some(Screen::Records);
                 }
+                Some(MenuAction::Help) => {
+                    audio.play(Sfx::Click);
+                    next = Some(Screen::Help);
+                }
                 Some(MenuAction::Settings) => {
                     audio.play(Sfx::Click);
                     settings_open = true;
@@ -389,6 +394,12 @@ async fn main() {
                 None if esc => next = Some(Screen::Menu),
                 None => {}
             },
+            Screen::Help => {
+                if render::help(&input) || esc {
+                    audio.play(Sfx::Click);
+                    next = Some(Screen::Menu);
+                }
+            }
             Screen::Awards => {
                 if render::awards(&save, &input) || esc {
                     audio.play(Sfx::Click);

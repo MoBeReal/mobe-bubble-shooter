@@ -61,7 +61,7 @@ Leaving the app for any reason pauses the game. If Android closes the app while 
 - **Levels**: 70 hand-made levels in seven worlds (Basics, Stars, Ice and Fire, Pressure, Chameleons, Storm, Gallery). Each world introduces a new idea and ends with a harder board; the last one mixes them all, and some of its boards are pictures. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one. After losing a level three times in a row, you can skip it.
 - **Daily challenge**: one new board every day, the same for everyone, with a theme for each weekday. Beat it in as few shots as you can, and come back each day to build a streak. **Copy result** puts a line about your win on the clipboard, to send to a friend. A new day starts at midnight UTC.
 
-**Records** on the menu shows your best results, lifetime totals and awards.
+**Help** on the menu shows every special bubble and what it does. **Records** shows your best results, lifetime totals and awards.
 
 An unfinished game is kept if you close the game: choose the same mode or level to carry on. Quitting Endless, Relaxed or the daily challenge to the menu keeps it too, while quitting a level or Rush gives it up.
 

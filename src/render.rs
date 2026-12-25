@@ -955,6 +955,7 @@ pub enum MenuAction {
     Levels,
     Daily,
     Records,
+    Help,
     Settings,
     Quit,
 }
@@ -1049,11 +1050,16 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
         (_, best) => (format!("Best {}", ui::grouped(best)), sub),
     };
     ui::text_centered(&note, right + half / 2.0, 501.0, 14.0, color);
-    if ui::button(Rect::new(x, 524.0, half, 46.0), "Settings", 17.0, input, true) {
+    let third = (w - 16.0) / 3.0;
+    let small = |i: usize| Rect::new(x + i as f32 * (third + 8.0), 524.0, third, 46.0);
+    if ui::button(small(0), "Settings", 15.0, input, true) {
         action = Some(MenuAction::Settings);
     }
-    if ui::button(Rect::new(right, 524.0, half, 46.0), "Records", 17.0, input, true) {
+    if ui::button(small(1), "Records", 15.0, input, true) {
         action = Some(MenuAction::Records);
+    }
+    if ui::button(small(2), "Help", 15.0, input, true) {
+        action = Some(MenuAction::Help);
     }
     // Phone apps don't have Quit: Back or Home leaves.
     if !touch_mode() && ui::button(Rect::new(x, 582.0, w, 46.0), "Quit", 20.0, input, true) {
@@ -1114,6 +1120,57 @@ fn records_page(save: &SaveData, input: &Input) -> Option<RecordsAction> {
         return Some(RecordsAction::Awards);
     }
     ui::button(Rect::new(275.0, 626.0, 145.0, 48.0), "Back", 20.0, input, true).then_some(RecordsAction::Back)
+}
+
+/// How to play: every special bubble and what it does. Returns true when Back
+/// is pressed.
+pub fn help(input: &Input) -> bool {
+    draw_background(get_time() as f32, SKY);
+    placed(0.4, input, help_page)
+}
+
+fn help_page(input: &Input) -> bool {
+    let t = get_time() as f32;
+    // The chameleon goes round a few colours, like it does on a board.
+    let turn = (t * 0.7) as u32;
+    let board = [
+        (Cell::Star, "Star", "Can't be matched. Cut it loose to free it."),
+        (Cell::Ice(1), "Ice", "Pop something next to it to thaw it."),
+        (Cell::Bomb, "Board bomb", "Goes off when something next to it is destroyed."),
+        (Cell::Chameleon((turn % 4) as u8, ((turn + 1) % 4) as u8), "Chameleon", "Changes after every shot. The dots show what's next."),
+        (Cell::Bolt, "Lightning", "Clears its whole row when something next to it goes."),
+        (Cell::Stone, "Stone", "Can't be matched. Cut it loose or blast it."),
+    ];
+    let shots = [
+        (Ammo::Bomb, "Bomb", "Blasts everything close by, stones too."),
+        (Ammo::Rainbow, "Rainbow", "Becomes the colour that pops the most."),
+        (Ammo::Paint(4), "Paint", "Turns the group it hits into its own colour."),
+    ];
+    const ROW: f32 = 47.0;
+    let line = |y: f32, name: &str, what: &str| {
+        ui::text(name, 96.0, y - 3.0, 16.0, WHITE);
+        ui::text(what, 96.0, y + 15.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.62));
+    };
+    let card = |y: f32, rows: usize, title: &str| {
+        ui::card(Rect::new(28.0, y, VW - 56.0, 38.0 + rows as f32 * ROW), 16.0, with_alpha(PANEL, 0.9));
+        ui::text(title, 46.0, y + 26.0, 15.0, ACCENT);
+    };
+
+    ui::text_shadowed("How to play", VW / 2.0, 56.0, 34.0, 1.0, WHITE);
+    ui::text_centered("Match three or more of a colour. Whatever hangs loose falls.", VW / 2.0, 82.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.65));
+    card(96.0, board.len(), "On the board");
+    for (i, (cell, name, what)) in board.into_iter().enumerate() {
+        let y = 152.0 + i as f32 * ROW;
+        draw_cell(vec2(66.0, y), cell, 17.0, 1.0);
+        line(y, name, what);
+    }
+    card(424.0, shots.len(), "To shoot: clear 8 or more at once to earn one");
+    for (i, (ammo, name, what)) in shots.into_iter().enumerate() {
+        let y = 480.0 + i as f32 * ROW;
+        draw_ammo(vec2(66.0, y), ammo, 17.0, t);
+        line(y, name, what);
+    }
+    ui::button(Rect::new(VW / 2.0 - 90.0, 622.0, 180.0, 48.0), "Back", 22.0, input, true)
 }
 
 /// Every award, with how far along the missing ones are. Returns true when
