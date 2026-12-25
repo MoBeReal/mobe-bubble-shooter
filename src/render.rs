@@ -426,9 +426,19 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
     }
 }
 
-/// The level's tip, on a card between the board and the cannon until the first shot.
+/// What there is to know before the first shot.
+fn tip(g: &Game) -> &str {
+    match (&g.level, g.mode) {
+        (Some(level), _) => &level.tip,
+        (_, Mode::Rush) => "The clock starts with your first shot. Clear eight or more at once for three more seconds.",
+        (_, Mode::Relaxed) => "No new rows and no way to lose. You can take back your last shot.",
+        _ => "",
+    }
+}
+
+/// The tip, on a card between the board and the cannon until the first shot.
 fn draw_tip(g: &Game) {
-    let Some(tip) = g.level.as_ref().map(|l| &l.tip) else { return };
+    let tip = tip(g);
     if tip.is_empty() || g.shots > 0 || g.status != Status::Playing {
         return;
     }
