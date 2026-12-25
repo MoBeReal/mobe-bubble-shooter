@@ -15,6 +15,8 @@
 //   r g b y p o   the same colours frozen in ice (a pop next to them thaws them)
 //   1 2 3 4 5 6   chameleons that start as those colours, and take the next colour
 //                 on the board after every shot
+//   A C D E F H   clocks: red green blue yellow purple orange bubbles that turn
+//                 to stone after 9 shots
 //   *             star (free it by dropping or blasting it)
 //   @             bomb (goes off when anything next to it is destroyed)
 //   =             lightning (clears its whole row when anything next to it is destroyed)
@@ -656,7 +658,117 @@ BBYYRRPPYYBB
 GGRR1GG3BBY
 
 // ===========================================================================
-world: Gallery | Every piece, and a few pictures
+world: Clockwork | Pop them before they turn to stone
+
+level: Tick Tock
+tip: The number counts down with every shot. At zero the bubble turns to stone.
+par: 10
+misses: 7
+RRRGGGBBBRRR
+RRGGGBBBRRR
+BBBAAACCCBBB
+BBRRRGGGBBB
+GGGBBBRRRGGG
+
+level: Alarm Bells
+par: 11
+goal: stars
+misses: 6
+RRGGBBYYRR#G
+RG*GBBYY*RG
+CCYYRRGGBBAA
+YYRR*GG*BBY
+BBDDYRRYCCGG
+GBBYYAAGGBB
+
+level: Grandfather Clock
+par: 12
+misses: 6
+YYBBRRRRBBYY
+RYYBDDDBYYR
+RRYBCGGCBYRR
+GRRDGAAGDRG
+GGYBCGGCBYGG
+BGGYDDDYGGB
+BBRRYYYYRRBB
+YBBRREERRBY
+
+level: Frozen Minutes
+par: 14
+misses: 6
+RRGGBBYYRRGG
+rCCbDDyEErA
+GGBBYYRRGGBB
+gDDyEErAAgC
+BBYYRRGGBBYY
+BYYRRGGBBYY
+
+level: Late Shift
+par: 11
+shots: 18
+misses: 6
+PPRRGGPPRRGG
+PFFRAAGCCPP
+GGPPRRGGPPRR
+GCCPFFRAAGG
+RRGGPPRRGGPP
+
+level: Chain of Hours
+par: 12
+misses: 5
+RRBBGGYYRRBB
+RADBCCYE@BB
+GGYYR#BBGGYY
+GCEYAA@DBGG
+BBGG#RBBYYRR
+BDCGEEAADYR
+
+level: Two Minds
+par: 12
+misses: 6
+R1GG2BB3YY4R
+RADBCCYEARR
+YY4RR1GG2BB3
+YEARDDGCCBB
+BB3YY4RR1GG2
+
+level: Overtime
+par: 9
+misses: 0
+timer: 13
+RRYYPPBBGGRR
+RAAYFFBDGCR
+GGRRYYPPBBGG
+GCARYEFPDBG
+BBGGRRYYPPBB
+BDDGAAYEPFB
+
+level: Time Bank
+par: 15
+goal: score 9000
+misses: 6
+YYBBOOGGPPBB
+YEPBHOGCPFB
+OOGGPPBBOOGG
+OHCGFPDBHOG
+PPOOGGYYBBOO
+BDHOCGEYDBO
+GGPPYYOOGGPP
+
+level: Midnight
+par: 24
+goal: stars
+misses: 6
+PPPBB##YYPPP
+P*BBGYYG*PP
+PFFGGRRGGEEP
+RR*YYBBY*RR
+RAAPPGGPPDDR
+YYRBBPPBRYY
+BBEEGRRGCCBB
+
+// ===========================================================================
+world: Gallery | A mix of everything, and a few pictures
 
 level: Tree Lights
 goal: stars

@@ -964,6 +964,13 @@ impl Game {
         if self.status != Status::Playing {
             return;
         }
+        let stopped = self.grid.run_clocks();
+        for &(r, c) in &stopped {
+            self.fx.sparks(self.grid.cell_pos(r, c), STONE, 5);
+        }
+        if !stopped.is_empty() {
+            audio.play(Sfx::Crack);
+        }
         if self.goal_met() {
             self.win(audio);
             return;
@@ -1431,6 +1438,28 @@ mod tests {
         g.shot = None;
         g.tick(0.1, &Audio::silent());
         assert_eq!((g.status, g.loss), (Status::Lost, Some(Loss::Time)));
+    }
+
+    #[test]
+    fn clocks_match_until_they_turn_to_stone() {
+        let land = |g: &mut Game, c: usize, k: u8| {
+            let p = g.grid.cell_pos(0, c);
+            g.land(p, Ammo::Color(k), &Audio::silent());
+        };
+        let mut g = empty_game();
+        g.misses_per_row = 0;
+        g.grid.cells[0][0] = Cell::Clock(0, 2);
+        g.grid.cells[0][1] = Cell::Clock(0, 9);
+        g.grid.cells[0][11] = Cell::Color(1);
+        assert_eq!(g.grid.colored(), 3);
+        land(&mut g, 6, 1);
+        assert_eq!((g.grid.cells[0][0], g.grid.cells[0][1]), (Cell::Clock(0, 1), Cell::Clock(0, 8)));
+        let mut late = g.clone();
+        land(&mut late, 8, 1);
+        assert_eq!((late.grid.cells[0][0], late.grid.cells[0][1]), (Cell::Stone, Cell::Clock(0, 7)));
+        // In time, it pops like any other bubble of its colour.
+        land(&mut g, 2, 0);
+        assert!(!g.grid.cells[0][0].occupied() && !g.grid.cells[0][1].occupied());
     }
 
     #[test]

@@ -90,7 +90,7 @@ pub struct Effects {
 
 pub fn look_color(look: Cell) -> Color {
     match look {
-        Cell::Color(k) | Cell::Chameleon(k, _) => palette(k),
+        Cell::Color(k) | Cell::Chameleon(k, _) | Cell::Clock(k, _) => palette(k),
         _ => STONE,
     }
 }

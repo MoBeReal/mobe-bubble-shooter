@@ -1,6 +1,6 @@
 # MoBe Bubble Shooter
 
-A bubble shooter for Windows and Android with 70 levels in seven worlds, a daily challenge, and endless, relaxed and against-the-clock modes, written in Rust with [macroquad](https://macroquad.rs).
+A bubble shooter for Windows and Android with 80 levels in eight worlds, a daily challenge, and endless, relaxed and against-the-clock modes, written in Rust with [macroquad](https://macroquad.rs).
 
 ![A level in MoBe Bubble Shooter](docs/screenshot.png)
 
@@ -58,7 +58,7 @@ Leaving the app for any reason pauses the game. If Android closes the app while 
 - **Endless**: rows keep coming. More colours arrive at 2,000 and 6,000 points, you're allowed fewer misses per new row at 3,000, 8,000 and 15,000, and new rows start to hold bombs after 4,000, stones after 5,000, ice after 10,000 and chameleons after 12,000. Clearing the board gives +1,000 and a fresh set of rows.
 - **Rush**: two minutes, starting with your first shot, to score as much as you can. Pausing stops the clock.
 - **Relaxed**: like Endless without the pressure. No new rows arrive and you can't lose; if the board gets too low, the lower part falls away. **Undo** (or Z) takes back your last shot.
-- **Levels**: 70 hand-made levels in seven worlds (Basics, Stars, Ice and Fire, Pressure, Chameleons, Storm, Gallery). Each world introduces a new idea and ends with a harder board; the last one mixes them all, and some of its boards are pictures. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one. After losing a level three times in a row, you can skip it.
+- **Levels**: 80 hand-made levels in eight worlds (Basics, Stars, Ice and Fire, Pressure, Chameleons, Storm, Clockwork, Gallery). Each world introduces a new idea and ends with a harder board; the last one is a mix, and some of its boards are pictures. Finishing a level unlocks the next and earns 1 to 3 stars, depending on how many shots you took compared with the level's par. The stars next to the cannon show what you'd earn now and how many shots you have before losing one. After losing a level three times in a row, you can skip it.
 - **Daily challenge**: one new board every day, the same for everyone, with a theme for each weekday. Beat it in as few shots as you can, and come back each day to build a streak. **Copy result** puts a line about your win on the clipboard, to send to a friend. A new day starts at midnight UTC.
 
 **Help** on the menu shows every special bubble and what it does. **Records** shows your best results, lifetime totals and awards.
@@ -88,6 +88,7 @@ Some levels add pressure:
 - **Board bomb**: goes off when anything next to it is destroyed, clearing its neighbours. Bombs set each other off in chains.
 - **Chameleon**: a coloured bubble that changes colour after every shot. The dots on it show which colour comes next.
 - **Lightning**: clears its whole row, stones included, when anything next to it is destroyed.
+- **Clock**: a coloured bubble with a number that counts down with every shot. At zero it turns to stone.
 - **Stone**: can't be matched; it falls when cut loose or when a bomb hits it.
 
 ## Special bubbles

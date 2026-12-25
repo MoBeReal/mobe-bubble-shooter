@@ -114,6 +114,17 @@ pub fn draw_cell(pos: Vec2, cell: Cell, r: f32, alpha: f32) {
                 draw_circle(p.x, p.y, r * 0.18, with_alpha(palette(next), alpha));
             }
         }
+        Cell::Clock(k, left) => {
+            draw_bubble(pos, palette(k), r, alpha);
+            draw_symbol(pos, k, r, alpha);
+            // In the middle, or to the side when there's a symbol to leave visible.
+            let (p, size) = if SYMBOLS.with(|s| s.get()) { (pos + vec2(r, r) * 0.45, r * 0.45) } else { (pos, r * 0.6) };
+            let hurry = left <= 3;
+            let beat = if hurry { 0.5 + 0.5 * (t * 7.0).sin() } else { 0.0 };
+            draw_circle(p.x, p.y, size, Color::new(0.08 + 0.6 * beat, 0.08, 0.12, 0.85 * alpha));
+            draw_circle_lines(p.x, p.y, size, r * 0.08, Color::new(1.0, 1.0, 1.0, 0.8 * alpha));
+            ui::text_centered(&left.to_string(), p.x, p.y + size * 0.55, size * 1.55, with_alpha(WHITE, alpha));
+        }
         Cell::Stone => draw_stone(pos, r, alpha),
         Cell::Ice(k) => {
             draw_ice(pos, palette(k), r, alpha);
@@ -247,7 +258,8 @@ fn world_sky(world: usize) -> Color {
         3 => Color::new(0.24, 0.11, 0.17, 1.0),  // Pressure: deep red
         4 => Color::new(0.07, 0.19, 0.16, 1.0),  // Chameleons: jungle green
         5 => Color::new(0.14, 0.18, 0.28, 1.0),  // Storm: steel blue
-        6 => Color::new(0.22, 0.17, 0.12, 1.0),  // Gallery: warm wood
+        6 => Color::new(0.2, 0.18, 0.09, 1.0),   // Clockwork: old brass
+        7 => Color::new(0.24, 0.15, 0.14, 1.0),  // Gallery: warm wood
         _ => SKY,
     }
 }
@@ -1138,6 +1150,7 @@ fn help_page(input: &Input) -> bool {
         (Cell::Ice(1), "Ice", "Pop something next to it to thaw it."),
         (Cell::Bomb, "Board bomb", "Goes off when something next to it is destroyed."),
         (Cell::Chameleon((turn % 4) as u8, ((turn + 1) % 4) as u8), "Chameleon", "Changes after every shot. The dots show what's next."),
+        (Cell::Clock(2, 9 - (turn % 9) as u8), "Clock", "Counts down with every shot, then turns to stone."),
         (Cell::Bolt, "Lightning", "Clears its whole row when something next to it goes."),
         (Cell::Stone, "Stone", "Can't be matched. Cut it loose or blast it."),
     ];
@@ -1146,7 +1159,7 @@ fn help_page(input: &Input) -> bool {
         (Ammo::Rainbow, "Rainbow", "Becomes the colour that pops the most."),
         (Ammo::Paint(4), "Paint", "Turns the group it hits into its own colour."),
     ];
-    const ROW: f32 = 47.0;
+    const ROW: f32 = 43.0;
     let line = |y: f32, name: &str, what: &str| {
         ui::text(name, 96.0, y - 3.0, 16.0, WHITE);
         ui::text(what, 96.0, y + 15.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.62));
@@ -1164,13 +1177,13 @@ fn help_page(input: &Input) -> bool {
         draw_cell(vec2(66.0, y), cell, 17.0, 1.0);
         line(y, name, what);
     }
-    card(424.0, shots.len(), "To shoot: clear 8 or more at once to earn one");
+    card(442.0, shots.len(), "To shoot: clear 8 or more at once to earn one");
     for (i, (ammo, name, what)) in shots.into_iter().enumerate() {
-        let y = 480.0 + i as f32 * ROW;
+        let y = 498.0 + i as f32 * ROW;
         draw_ammo(vec2(66.0, y), ammo, 17.0, t);
         line(y, name, what);
     }
-    ui::button(Rect::new(VW / 2.0 - 90.0, 622.0, 180.0, 48.0), "Back", 22.0, input, true)
+    ui::button(Rect::new(VW / 2.0 - 90.0, 628.0, 180.0, 48.0), "Back", 22.0, input, true)
 }
 
 /// Every award, with how far along the missing ones are. Returns true when

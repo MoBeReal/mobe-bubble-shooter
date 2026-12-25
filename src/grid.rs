@@ -21,9 +21,15 @@ pub enum Cell {
     Bomb,
     /// Clears its whole row when anything next to it is destroyed.
     Bolt,
+    /// A coloured bubble that turns to stone after this many more shots.
+    Clock(u8, u8),
 }
 
 const COLOURS: &str = "RGBYPO";
+/// Clocks of those colours, in level layouts.
+const CLOCKS: &str = "ACDEFH";
+/// Saved games write a clock as one private-use character: colour and shots left.
+const SAVED_CLOCK: u32 = 0xE000;
 
 impl Cell {
     /// Reads a board letter, as listed in assets/levels.txt.
@@ -37,6 +43,15 @@ impl Cell {
             '=' => Cell::Bolt,
             // Grid::turn_chameleons works out the colour they change to.
             c @ '1'..='6' => Cell::Chameleon(c as u8 - b'1', c as u8 - b'1'),
+            c if CLOCKS.contains(c) => Cell::Clock(CLOCKS.find(c)? as u8, CLOCK_SHOTS),
+            c if c as u32 >= SAVED_CLOCK => {
+                let n = c as u32 - SAVED_CLOCK;
+                let (k, left) = (n / 16, (n % 16) as u8);
+                if k >= MAX_COLORS as u32 || !(1..=CLOCK_SHOTS).contains(&left) {
+                    return None;
+                }
+                Cell::Clock(k as u8, left)
+            }
             c if c.is_ascii_lowercase() => Cell::Ice(colour(c.to_ascii_uppercase())?),
             c => Cell::Color(colour(c)?),
         })
@@ -53,13 +68,14 @@ impl Cell {
             Cell::Ice(k) => colour(k).to_ascii_lowercase(),
             Cell::Color(k) => colour(k),
             Cell::Chameleon(k, _) => (b'1' + k) as char,
+            Cell::Clock(k, left) => char::from_u32(SAVED_CLOCK + k as u32 * 16 + left as u32).unwrap(),
         }
     }
 
     /// The colour this bubble matches with right now, if any.
     pub fn matches_as(self) -> Option<u8> {
         match self {
-            Cell::Color(k) | Cell::Chameleon(k, _) => Some(k),
+            Cell::Color(k) | Cell::Chameleon(k, _) | Cell::Clock(k, _) => Some(k),
             _ => None,
         }
     }
@@ -88,6 +104,7 @@ impl Grid {
     /// half a bubble right), and so on alternately. Spaces are ignored.
     ///   R G B Y P O = colours, r g b y p o = the same colours frozen in ice,
     ///   1 2 3 4 5 6 = chameleons starting as those colours,
+    ///   A C D E F H = clocks of those colours,
     ///   * = star, @ = bomb, = = lightning, # = stone, . = empty
     pub fn from_layout(rows: &[&str]) -> Result<Self, String> {
         let mut g = Grid::empty();
@@ -205,7 +222,7 @@ impl Grid {
     pub fn colors_present(&self) -> Vec<u8> {
         let mut present = [false; MAX_COLORS];
         for (r, c) in self.all_cells() {
-            if let Cell::Color(k) | Cell::Ice(k) | Cell::Chameleon(k, _) = self.cells[r][c] {
+            if let Cell::Color(k) | Cell::Ice(k) | Cell::Chameleon(k, _) | Cell::Clock(k, _) = self.cells[r][c] {
                 present[k as usize] = true;
             }
         }
@@ -219,7 +236,7 @@ impl Grid {
 
     /// How many coloured bubbles are left, frozen or not.
     pub fn colored(&self) -> usize {
-        self.count(|c| matches!(c, Cell::Color(_) | Cell::Ice(_) | Cell::Chameleon(..)))
+        self.count(|c| matches!(c, Cell::Color(_) | Cell::Ice(_) | Cell::Chameleon(..) | Cell::Clock(..)))
     }
 
     pub fn count(&self, pred: impl Fn(Cell) -> bool) -> usize {
@@ -295,6 +312,22 @@ impl Grid {
                 *cell = Cell::Chameleon(now, after(now));
             }
         }
+    }
+
+    /// Counts every clock down by one shot. Returns those that turned to stone.
+    pub fn run_clocks(&mut self) -> Vec<(usize, usize)> {
+        let mut stopped = Vec::new();
+        for r in 0..ROWS {
+            for c in 0..COLS {
+                if let Cell::Clock(k, left) = self.cells[r][c] {
+                    self.cells[r][c] = if left > 1 { Cell::Clock(k, left - 1) } else { Cell::Stone };
+                    if left <= 1 {
+                        stopped.push((r, c));
+                    }
+                }
+            }
+        }
+        stopped
     }
 
     // ----- Mutation ----------------------------------------------------------
