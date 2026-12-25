@@ -1309,6 +1309,7 @@ pub enum LevelAction {
 }
 
 /// One page per world: ten level tiles with their stars, plus page arrows.
+/// Worlds not reached yet can be looked at too.
 pub fn level_select(save: &SaveData, waiting: &Unfinished, page: usize, input: &Input) -> Option<LevelAction> {
     draw_background(get_time() as f32, world_sky(page));
     placed(0.4, input, |input| level_page(save, waiting, page, input))
@@ -1323,8 +1324,13 @@ fn level_page(save: &SaveData, waiting: &Unfinished, page: usize, input: &Input)
     ui::text_centered(&format!("World {} of {}", page + 1, worlds.len()), VW / 2.0, 40.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.5));
     ui::text_shadowed(&world.name, VW / 2.0, 78.0, 38.0, 1.0, WHITE);
     ui::text_centered(&world.blurb, VW / 2.0, 102.0, 15.0, Color::new(1.0, 1.0, 1.0, 0.6));
-    draw_star(vec2(VW / 2.0 - 34.0, 121.0), 8.0, ACCENT, 0.0);
-    ui::text(&format!("{} / {}", earned, world.count * 3), VW / 2.0 - 20.0, 127.0, 15.0, ACCENT);
+    if world.first < save.unlocked {
+        draw_star(vec2(VW / 2.0 - 34.0, 121.0), 8.0, ACCENT, 0.0);
+        ui::text(&format!("{} / {}", earned, world.count * 3), VW / 2.0 - 20.0, 127.0, 15.0, ACCENT);
+    } else {
+        let text = format!("Beat {} to get here", levels::label(world.first - 1));
+        ui::text_centered(&text, VW / 2.0, 127.0, 15.0, ACCENT);
+    }
 
     let (w, h, gap) = (130.0, 96.0, 20.0);
     let x0 = (VW - (3.0 * w + 2.0 * gap)) / 2.0;
@@ -1369,8 +1375,8 @@ fn level_page(save: &SaveData, waiting: &Unfinished, page: usize, input: &Input)
     if page > 0 && ui::button(Rect::new(30.0, y, 70.0, 48.0), "<", 26.0, input, true) {
         action = Some(LevelAction::Page(page - 1));
     }
-    let next_open = page + 1 < worlds.len() && worlds[page + 1].first < save.unlocked;
-    if page + 1 < worlds.len() && ui::button(Rect::new(VW - 100.0, y, 70.0, 48.0), ">", 26.0, input, next_open) {
+    let more = page + 1 < worlds.len();
+    if more && ui::button(Rect::new(VW - 100.0, y, 70.0, 48.0), ">", 26.0, input, true) {
         action = Some(LevelAction::Page(page + 1));
     }
     if ui::button(Rect::new(VW / 2.0 - 90.0, y, 180.0, 48.0), "Back", 22.0, input, true) {
@@ -1379,7 +1385,7 @@ fn level_page(save: &SaveData, waiting: &Unfinished, page: usize, input: &Input)
     if (is_key_pressed(KeyCode::Left) || input.swipe() > 0) && page > 0 {
         action = Some(LevelAction::Page(page - 1));
     }
-    if (is_key_pressed(KeyCode::Right) || input.swipe() < 0) && next_open {
+    if (is_key_pressed(KeyCode::Right) || input.swipe() < 0) && more {
         action = Some(LevelAction::Page(page + 1));
     }
     action
