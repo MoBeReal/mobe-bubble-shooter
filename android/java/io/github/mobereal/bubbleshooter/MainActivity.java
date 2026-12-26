@@ -190,6 +190,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     private void commitInstall(File apk) throws IOException {
         PackageInstaller installer = getPackageManager().getPackageInstaller();
+        for (PackageInstaller.SessionInfo unfinished : installer.getMySessions()) {
+            installer.abandonSession(unfinished.getSessionId());
+        }
         PackageInstaller.SessionParams params =
                 new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(getPackageName());

@@ -236,6 +236,10 @@ mod imp {
         FOCUSED.store(on != 0, Relaxed);
         if on == 0 {
             LOST_FOCUS.store(true, Relaxed);
+        } else {
+            // Back from Android's questions about installing. It doesn't say
+            // when the player leaves those without an answer.
+            crate::update::install_stopped(true);
         }
     }
 

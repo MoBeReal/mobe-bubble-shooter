@@ -151,7 +151,8 @@ pub fn go_ahead() -> bool {
     false
 }
 
-/// Android reports that installing stopped. (If it works, it ends the game.)
+/// Installing stopped, or may have. (If it works, it ends the game.) After a
+/// cancelled one the player can try again.
 #[cfg(target_os = "android")]
 pub fn install_stopped(cancelled: bool) {
     if let State::Installing(version) = state() {
