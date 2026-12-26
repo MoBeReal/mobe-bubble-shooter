@@ -1,10 +1,15 @@
 package io.github.mobereal.bubbleshooter;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.system.ErrnoException;
@@ -18,6 +23,14 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
 import quad_native.QuadNative;
@@ -25,13 +38,16 @@ import quad_native.QuadNative;
 /**
  * The Android shell around the Rust game. It opens a full-screen surface and
  * passes on touches, the Back button, the sizes of the system bars, and
- * whether the app is visible. Everything else is in the Rust code.
+ * whether the app is visible. It also downloads and installs updates when the
+ * game asks. Everything else is in the Rust code.
  */
 public class MainActivity extends Activity implements SurfaceHolder.Callback {
     // Implemented in src/platform.rs.
     private static native void nativeFocus(boolean focused);
     private static native void nativeVisible(boolean visible);
     private static native void nativeInsets(int top, int bottom);
+    private static native void nativeWork();
+    static native void nativeInstallStopped(boolean cancelled);
 
     @Override
     public void onCreate(Bundle state) {
@@ -39,6 +55,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         try {
             // The game saves under XDG_DATA_HOME; point it at private storage.
             Os.setenv("XDG_DATA_HOME", getFilesDir().getAbsolutePath(), true);
+            // Downloaded updates go in the temporary folder.
+            Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
         } catch (ErrnoException e) {
             Log.w("BubbleShooter", "progress can't be saved", e);
         }
@@ -103,6 +121,108 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             @Override
             public void run() {
                 moveTaskToBack(true);
+            }
+        });
+    }
+
+    /** Called from the game: runs its background job on a new thread. */
+    public void startWork() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                nativeWork();
+            }
+        }).start();
+    }
+
+    /** Called from the game's background job. Returns null if anything goes wrong. */
+    public byte[] download(String url, int limit) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(20000);
+            connection.setReadTimeout(20000);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("User-Agent", "MoBeBubbleShooter");
+            if (connection.getResponseCode() != 200) {
+                return null;
+            }
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            try (InputStream in = connection.getInputStream()) {
+                byte[] part = new byte[64 * 1024];
+                for (int n = in.read(part); n >= 0; n = in.read(part)) {
+                    all.write(part, 0, n);
+                    if (all.size() > limit) {
+                        return null;
+                    }
+                }
+            }
+            return all.toByteArray();
+        } catch (IOException | RuntimeException e) {
+            Log.i("BubbleShooter", "can't download " + url, e);
+            return null;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    /**
+     * Called from the game: installs a new version of this app. Android asks
+     * the player first, unless it's version 12 or later and they've already
+     * allowed this app to install apps. It only accepts a file signed with the
+     * same key. InstallReceiver hears how it goes.
+     */
+    public void install(final String path) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    commitInstall(new File(path));
+                } catch (IOException | RuntimeException e) {
+                    Log.w("BubbleShooter", "can't install the update", e);
+                    nativeInstallStopped(false);
+                }
+            }
+        }).start();
+    }
+
+    private void commitInstall(File apk) throws IOException {
+        PackageInstaller installer = getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params =
+                new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(getPackageName());
+        if (Build.VERSION.SDK_INT >= 31) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        }
+        int id = installer.createSession(params);
+        try (PackageInstaller.Session session = installer.openSession(id)) {
+            try (OutputStream out = session.openWrite("app", 0, apk.length())) {
+                Files.copy(apk.toPath(), out);
+                session.fsync(out);
+            }
+            // Android fills in the result, so it must be able to change the intent.
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            Intent result = new Intent(this, InstallReceiver.class);
+            session.commit(PendingIntent.getBroadcast(this, id, result, flags).getIntentSender());
+        } catch (IOException | RuntimeException e) {
+            installer.abandonSession(id);
+            throw e;
+        }
+    }
+
+    /** Called from the game: opens a web page. */
+    public void openPage(final String url) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (ActivityNotFoundException e) {
+                    Log.w("BubbleShooter", "there's no browser");
+                }
             }
         });
     }
