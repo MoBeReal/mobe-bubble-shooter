@@ -26,6 +26,7 @@ mod resume;
 mod save;
 mod touch;
 mod ui;
+mod update;
 
 use audio::{Audio, Sfx};
 use config::*;
@@ -194,6 +195,12 @@ fn change(setting: Setting, audio: &mut Audio, save: &mut SaveData) {
         }
         Setting::Symbols => save.symbols = !save.symbols,
         Setting::Calm => save.calm = !save.calm,
+        Setting::Updates => {
+            save.updates = !save.updates;
+            if save.updates {
+                update::check();
+            }
+        }
     }
     apply_settings(audio, save);
     save.store();
@@ -325,6 +332,7 @@ async fn main() {
     let mut cursor_locked = false;
     let mut tracker = touch::Tracker::default();
     let mut last_mouse = Vec2::ZERO;
+    platform::tidy_up();
 
     loop {
         let dt = get_frame_time().min(1.0 / 30.0);
@@ -365,6 +373,9 @@ async fn main() {
         let focused = platform::focused();
         let mut want_lock = false;
         let mut next: Option<Screen> = None;
+        if save.updates && matches!(screen, Screen::Menu) {
+            update::check_now_and_then();
+        }
         match &mut screen {
             Screen::Menu => match render::menu(&save, &waiting, &input) {
                 _ if esc && touch_mode() => platform::leave(),
@@ -402,6 +413,12 @@ async fn main() {
                 Some(MenuAction::Settings) => {
                     audio.play(Sfx::Click);
                     settings_open = true;
+                }
+                Some(MenuAction::Update) => {
+                    audio.play(Sfx::Click);
+                    if update::go_ahead() {
+                        return;
+                    }
                 }
                 Some(MenuAction::Quit) => return,
                 None => {}
@@ -595,6 +612,10 @@ async fn main() {
         if settings_were_open {
             match render::settings_overlay(&save, &real_input) {
                 Some(SettingsAction::Change(s)) => change(s, &mut audio, &mut save),
+                Some(SettingsAction::CheckForUpdate) => {
+                    audio.play(Sfx::Click);
+                    update::check();
+                }
                 Some(SettingsAction::Close) => {
                     audio.play(Sfx::Click);
                     settings_open = false;

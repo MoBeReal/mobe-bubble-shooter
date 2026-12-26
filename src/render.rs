@@ -11,6 +11,7 @@ use crate::grid::Cell;
 use crate::levels::{self, Goal};
 use crate::save::SaveData;
 use crate::ui::{self, Input};
+use crate::update::{self, State};
 use macroquad::prelude::*;
 
 fn with_alpha(c: Color, a: f32) -> Color {
@@ -937,10 +938,12 @@ pub enum Setting {
     Sound { louder: bool },
     Symbols,
     Calm,
+    Updates,
 }
 
 pub enum SettingsAction {
     Change(Setting),
+    CheckForUpdate,
     Close,
 }
 
@@ -951,7 +954,9 @@ pub fn settings_overlay(save: &SaveData, input: &Input) -> Option<SettingsAction
 }
 
 fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
-    let panel = Rect::new(50.0, 170.0, VW - 100.0, 418.0);
+    let updates = update::available();
+    let more = if updates { 60.0 } else { 0.0 };
+    let panel = Rect::new(50.0, 170.0, VW - 100.0, 418.0 + more);
     ui::card(panel, 18.0, PANEL);
     ui::text_shadowed("Settings", VW / 2.0, 226.0, 36.0, 1.0, WHITE);
     let (left, right) = (panel.x + 24.0, panel.right() - 24.0);
@@ -990,9 +995,32 @@ fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
     if toggle("Calm effects", "No shaking or flashing", 434.0, save.calm) {
         action = Some(Setting::Calm);
     }
-    let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
-    ui::text_centered(version, VW / 2.0, panel.bottom() - 14.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
-    if ui::button(Rect::new(VW / 2.0 - 90.0, 504.0, 180.0, 48.0), "Done", 22.0, input, true) {
+    let mut done = Rect::new(VW / 2.0 - 90.0, 504.0 + more, 180.0, 48.0);
+    if updates {
+        let state = update::state();
+        let note = match &state {
+            State::Unknown => "New versions, from GitHub".to_string(),
+            State::Checking => "Checking...".to_string(),
+            State::Current => "You have the latest version".to_string(),
+            State::Failed => "Couldn't get it. Try again later".to_string(),
+            State::Downloading(v) => format!("Downloading {v}..."),
+            State::Installing(v) => format!("Installing {v}..."),
+            State::Ready(v) | State::ByHand(v) => format!("{v} is waiting on the main menu"),
+        };
+        if toggle("Automatic updates", &note, 494.0, save.updates) {
+            action = Some(Setting::Updates);
+        }
+        let half = (right - left - 10.0) / 2.0;
+        let check = Rect::new(left, done.y, half, done.h);
+        done = Rect::new(check.right() + 10.0, done.y, half, done.h);
+        let can_check = matches!(state, State::Unknown | State::Current | State::Failed);
+        if ui::button(check, "Check now", 19.0, input, can_check) {
+            return Some(SettingsAction::CheckForUpdate);
+        }
+    }
+    let version = format!("Version {}", update::version());
+    ui::text_centered(&version, VW / 2.0, panel.bottom() - 14.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.5));
+    if ui::button(done, "Done", 22.0, input, true) {
         return Some(SettingsAction::Close);
     }
     action.map(SettingsAction::Change)
@@ -1041,6 +1069,7 @@ pub struct Unfinished {
 }
 
 pub enum MenuAction {
+    Update,
     Endless,
     Relaxed,
     Rush,
@@ -1161,6 +1190,23 @@ fn menu_buttons(save: &SaveData, waiting: &Unfinished, t: f32, input: &Input) ->
     if !touch_mode() && ui::button(Rect::new(x, 582.0, w, 46.0), "Quit", 20.0, input, true) {
         action = Some(MenuAction::Quit);
     }
+    // Last, so that it appearing doesn't move the keyboard to another button.
+    let label = match update::state() {
+        State::Ready(v) if touch_mode() => Some(format!("Install version {v}")),
+        State::Ready(v) => Some(format!("Restart to get version {v}")),
+        State::Installing(v) => Some(format!("Installing {v}...")),
+        State::ByHand(v) => Some(format!("Download version {v}")),
+        _ => None,
+    };
+    if let Some(label) = label {
+        let r = Rect::new(x, if touch_mode() { 590.0 } else { 640.0 }, w, 42.0);
+        gfx::glow(r.center(), 150.0, with_alpha(ACCENT, 0.12 + 0.05 * (t * 2.5).sin()));
+        let ready = !matches!(update::state(), State::Installing(_));
+        if ui::button(r, &label, 17.0, input, ready) {
+            action = Some(MenuAction::Update);
+        }
+    }
+    ui::text_centered(&format!("Version {}", update::version()), VW / 2.0, 706.0, 13.0, Color::new(1.0, 1.0, 1.0, 0.4));
     action
 }
 

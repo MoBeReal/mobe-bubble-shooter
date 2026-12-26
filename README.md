@@ -14,6 +14,8 @@ To build it yourself, install [Rust](https://rustup.rs) and run this in the proj
 cargo run --release
 ```
 
+The game [updates itself](#updates) from then on.
+
 ### Android
 
 Open the `MoBeBubbleShooter-…-android.apk` file on the phone and allow installing from that app when Android asks. It needs Android 8 or newer and a 64-bit ARM phone. See [Building for Android](#building-for-android) to make the file yourself.
@@ -51,7 +53,16 @@ While you're playing, the mouse cursor is kept inside the game window so the aim
 
 Leaving the app for any reason pauses the game. If Android closes the app while it's in the background, your game is still there next time.
 
-**Settings**, on the menu and the pause screen, has the music and sound volumes, **Colour symbols**, which marks each colour with its own shape for anyone who finds some colours hard to tell apart, and **Calm effects**, which turns off shaking and flashing. The version number is at the bottom.
+**Settings**, on the menu and the pause screen, has the music and sound volumes, **Colour symbols**, which marks each colour with its own shape for anyone who finds some colours hard to tell apart, and **Calm effects**, which turns off shaking and flashing. **Automatic updates** can be switched off there too. The version number is at the bottom, and on the main menu.
+
+### Updates
+
+When the game starts, and every six hours while it's open, it looks on this project's GitHub page for a newer release and downloads it in the background. A file is only used if it matches the SHA-256 checksum GitHub lists for it. Nothing about you or your games is sent.
+
+- **Windows**: the new version takes the place of the `.exe` you started, so it runs the next time you open the game, or straight away with **Restart** on the main menu. The file keeps its name, even if that has an older version number in it.
+- **Android**: tap **Install** on the main menu. Android asks for permission the first time, and closes the game while it updates.
+
+If the game can't replace its own file, for example in a protected folder, the button opens the download page instead. With **Automatic updates** off, it only looks when you press **Check now** in the settings.
 
 ## Modes
 
@@ -110,7 +121,7 @@ Clearing 8 or more bubbles with one shot earns a special as your next bubble. Th
 | `src/effects.rs` | Visual-only: particles, wobble springs, score popups, shake |
 | `src/render.rs` | Drawing the background, board, cannon, particles, HUD, menus and overlays |
 | `src/gfx.rs` | Generated bubble sprites, the font, shaders (bloom, shockwave, wobble, vignette, danger glow, rainbow) and the render-to-texture pipeline |
-| `src/platform.rs` | Window focus and keeping the cursor in the window (Windows); system bars, visibility and leaving the app (Android) |
+| `src/platform.rs` | Window focus and keeping the cursor in the window (Windows); system bars, visibility and leaving the app (Android); downloading and installing updates (both) |
 | `src/touch.rs` | Tracks the aiming finger and steadies the aim as it lifts |
 | `android/` | The Android app around the game: Java shell, manifest, icon and build script |
 | `src/audio.rs` | Sound effects, synthesized in code at start-up (no asset files) |
@@ -122,6 +133,7 @@ Clearing 8 or more bubbles with one shot earns a special as your next bubble. Th
 | `src/bot.rs` | Automated test player and balance reports (test builds only) |
 | `src/save.rs` | Best scores, unlocked levels and the settings |
 | `src/resume.rs` | Unfinished games, kept so they can be continued |
+| `src/update.rs` | The version number, and finding and checking updates |
 | `src/ui.rs` | Crisp text at any window size, buttons, input |
 
 ### Building for Android
@@ -175,6 +187,12 @@ This plays every level 24 times at each skill. For each level it reports the win
 - **Fallback:** if a machine can't compile the shaders, the game falls back to plain drawing and still runs.
 
 Tuning starts in `gfx.rs`: bloom threshold (`BRIGHT`), `bloom_amount`, vignette strength (`COMPOSITE`).
+
+### Trying out updates
+
+The version comes from `Cargo.toml`, for Android too. In a debug build, `MOBE_UPDATE=ready` shows the menus as they are with an update waiting; `checking`, `current`, `failed`, `downloading`, `installing` and `byhand` work as well.
+
+To try a real update, set `MOBE_UPDATE_URL` while building. The game then asks that address instead of GitHub; it should answer like GitHub's [latest release](https://api.github.com/repos/MoBeReal/mobe-bubble-shooter/releases/latest) does, with `tag_name` and `assets`.
 
 ### Icon and console window
 
