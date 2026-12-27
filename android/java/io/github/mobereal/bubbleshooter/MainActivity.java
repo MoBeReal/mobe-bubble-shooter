@@ -170,9 +170,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     /**
      * Called from the game: installs a new version of this app. Android asks
-     * the player first, unless it's version 12 or later and they've already
-     * allowed this app to install apps. It only accepts a file signed with the
-     * same key. InstallReceiver hears how it goes.
+     * the player first, and only accepts a file signed with the same key.
+     * InstallReceiver hears how it goes.
      */
     public void install(final String path) {
         new Thread(new Runnable() {
@@ -196,9 +195,6 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         PackageInstaller.SessionParams params =
                 new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(getPackageName());
-        if (Build.VERSION.SDK_INT >= 31) {
-            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
-        }
         int id = installer.createSession(params);
         try (PackageInstaller.Session session = installer.openSession(id)) {
             try (OutputStream out = session.openWrite("app", 0, apk.length())) {
