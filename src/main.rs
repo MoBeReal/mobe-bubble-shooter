@@ -174,6 +174,7 @@ fn apply_settings(audio: &mut Audio, save: &SaveData) {
     audio.music_volume = share(save.music_level);
     render::set_symbols(save.symbols);
     render::set_calm(save.calm);
+    gfx::set_simple(save.simple);
 }
 
 /// One step louder or quieter. The quietest step is off, which keeps the level at 1.
@@ -195,6 +196,7 @@ fn change(setting: Setting, audio: &mut Audio, save: &mut SaveData) {
         }
         Setting::Symbols => save.symbols = !save.symbols,
         Setting::Calm => save.calm = !save.calm,
+        Setting::Simple => save.simple = !save.simple,
         Setting::Updates => {
             save.updates = !save.updates;
             if save.updates {
@@ -335,7 +337,8 @@ async fn main() {
     platform::tidy_up();
 
     loop {
-        let dt = get_frame_time().min(1.0 / 30.0);
+        // A slow device draws fewer frames, but the game keeps its speed.
+        let dt = get_frame_time().min(LONGEST_FRAME);
 
         platform::keep_drawing();
 

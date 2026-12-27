@@ -44,6 +44,8 @@ pub struct SaveData {
     pub symbols: bool,
     /// No shaking, flashing or bending of the screen.
     pub calm: bool,
+    /// Less detail, for slower devices.
+    pub simple: bool,
     /// Look for new versions without being asked.
     pub updates: bool,
 }
@@ -104,6 +106,7 @@ impl SaveData {
             music_level: VOLUME_STEPS,
             symbols: false,
             calm: false,
+            simple: false,
             updates: true,
         }
     }
@@ -158,6 +161,7 @@ impl SaveData {
                 }
                 "music" => s.music = value.trim() == "1",
                 "calm" => s.calm = value.trim() == "1",
+                "simple" => s.simple = value.trim() == "1",
                 "updates" => s.updates = value.trim() != "0",
                 "sound_level" => s.sound_level = value.trim().parse().unwrap_or(VOLUME_STEPS).clamp(1, VOLUME_STEPS),
                 "music_level" => s.music_level = value.trim().parse().unwrap_or(VOLUME_STEPS).clamp(1, VOLUME_STEPS),
@@ -247,7 +251,7 @@ impl SaveData {
         let stars: Vec<String> = self.level_stars.iter().map(|b| b.to_string()).collect();
         let log: Vec<String> = self.daily_log.iter().map(|(day, stars)| format!("{day}:{stars}")).collect();
         let text = format!(
-            "endless_best={}\nrush_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\nlevel_shots={}\ndaily={},{},{},{},{},{}\ndaily_log={}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nupdates={}\nsound_level={}\nmusic_level={}\n",
+            "endless_best={}\nrush_best={}\nunlocked={}\nlevel_best={}\nlevel_stars={}\nlevel_shots={}\ndaily={},{},{},{},{},{}\ndaily_log={}\ntotals={}\nmuted={}\nmusic={}\nsymbols={}\ncalm={}\nsimple={}\nupdates={}\nsound_level={}\nmusic_level={}\n",
             self.endless_best,
             self.rush_best,
             self.unlocked,
@@ -266,6 +270,7 @@ impl SaveData {
             self.music as u8,
             self.symbols as u8,
             self.calm as u8,
+            self.simple as u8,
             self.updates as u8,
             self.sound_level,
             self.music_level
