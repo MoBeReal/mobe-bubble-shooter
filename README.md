@@ -60,7 +60,7 @@ Leaving the app for any reason pauses the game. If Android closes the app while 
 When the game starts, and every six hours while it's open, it looks on this project's GitHub page for a newer release and downloads it in the background. A file is only used if it matches the SHA-256 checksum GitHub lists for it. Nothing about you or your games is sent.
 
 - **Windows**: the new version takes the place of the `.exe` you started, so it runs the next time you open the game, or straight away with **Restart** on the main menu. The file keeps its name, even if that has an older version number in it.
-- **Android**: tap **Install** on the main menu. Android asks for permission the first time, and closes the game while it updates.
+- **Android**: tap **Install** on the main menu. Android asks you to confirm, and closes the game while it updates. The first time, it also asks you to allow the game to install apps.
 
 If the game can't replace its own file, for example in a protected folder, the button opens the download page instead. With **Automatic updates** off, it only looks when you press **Check now** in the settings.
 
@@ -138,7 +138,7 @@ Clearing 8 or more bubbles with one shot earns a special as your next bubble. Th
 
 ### Building for Android
 
-You need Python 3, [Rust](https://rustup.rs), a JDK (11 or newer) and the Android SDK. In Android Studio's SDK Manager, install a platform (API 34 or newer), the build tools and the NDK. Then:
+You need Python 3, [Rust](https://rustup.rs), a JDK (11 or newer) and the Android SDK. In Android Studio's SDK Manager, install a platform (API 35 or newer), the build tools and the NDK. Then:
 
 ```
 rustup target add aarch64-linux-android

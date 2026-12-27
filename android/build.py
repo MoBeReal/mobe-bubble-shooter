@@ -2,7 +2,7 @@
 """Builds the Android app: android/build/MoBeBubbleShooter-v<version>-android.apk
 
 Needs Python 3.8+, Rust, a JDK (11 or newer), and the Android SDK with
-build-tools, a platform (API 34 or newer) and the NDK. Android Studio's SDK
+build-tools, a platform (API 35 or newer) and the NDK. Android Studio's SDK
 Manager installs those three. Then:
 
     rustup target add aarch64-linux-android
@@ -29,7 +29,7 @@ KEY = HERE / "signing" / "release.keystore"
 KEY_PASSWORD = "bubbleshooter"  # the key file itself is what must stay private
 TARGET = "aarch64-linux-android"
 MIN_SDK = 26
-TARGET_SDK = 34
+TARGET_SDK = 35  # Android warns about apps built for a version more than two behind the phone's own
 WINDOWS = os.name == "nt"
 
 
@@ -120,7 +120,9 @@ def main():
 
     sdk = find_sdk()
     tools = newest(sdk / "build-tools")
-    platform = newest(sdk / "platforms") / "android.jar"
+    platform = sdk / "platforms" / f"android-{TARGET_SDK}" / "android.jar"
+    if not platform.exists():
+        platform = newest(sdk / "platforms") / "android.jar"
     print(f"MoBe Bubble Shooter {name} for Android ({tools.name}, {platform.parent.name})")
     OUT.mkdir(exist_ok=True)
 
