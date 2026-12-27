@@ -92,7 +92,7 @@ jobs:
       # the app still builds. Phones wouldn't accept it as an update, so it
       # isn't offered for download.
       - name: Build
-        run: python3 android/build.py
+        run: python3 android/build.py ${{ env.HAS_KEY != 'true' && '--throwaway-key' || '' }}
 
       - uses: actions/upload-artifact@v4
         if: env.HAS_KEY == 'true'

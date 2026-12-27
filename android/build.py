@@ -9,9 +9,11 @@ Manager installs those three. Then:
     python android/build.py            build the .apk
     python android/build.py --install  ...and install it on a connected phone
 
-The first build creates a signing key in android/signing. Android only accepts
-an update signed with the same key, so keep a backup of that folder. It is
-ignored by git and must never be published.
+The app is signed with release.keystore, from android-keys/mobe-bubble-shooter
+next to the project folder, or else from android/signing. Android only accepts
+an update signed with the same key, so the build stops if there is no key. To
+only try the build, add --throwaway-key: that app can't update a released one.
+Never publish the key.
 """
 
 import os
@@ -25,7 +27,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "build"
-KEY = HERE / "signing" / "release.keystore"
+KEYS = [
+    ROOT.parent / "android-keys" / "mobe-bubble-shooter" / "release.keystore",
+    HERE / "signing" / "release.keystore",
+]
 KEY_PASSWORD = "bubbleshooter"  # the key file itself is what must stay private
 TARGET = "aarch64-linux-android"
 MIN_SDK = 26
@@ -84,6 +89,25 @@ def java_tool(name):
     return shutil.which(name) or fail(f"{name} not found: install a JDK or set JAVA_HOME")
 
 
+def find_key():
+    for key in KEYS:
+        if key.is_file():
+            return key
+    if "--throwaway-key" in sys.argv:
+        return None
+    fail("no signing key, looked for:\n  " + "\n  ".join(map(str, KEYS))
+         + "\nPut the original key back. To only try the build, add --throwaway-key")
+
+
+def make_throwaway_key():
+    key = OUT / "throwaway.keystore"
+    key.unlink(missing_ok=True)
+    run(java_tool("keytool"), "-genkeypair", "-keystore", key, "-storetype", "PKCS12", "-storepass", KEY_PASSWORD,
+        "-alias", "release", "-keyalg", "RSA", "-keysize", "3072", "-validity", "18250",
+        "-dname", "CN=MoBe Bubble Shooter")
+    return key
+
+
 def build_library(sdk):
     env = dict(os.environ)
     setting = "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
@@ -118,6 +142,7 @@ def main():
     major, minor, patch = map(int, version.groups())
     code = major * 10000 + minor * 100 + patch
 
+    key = find_key()
     sdk = find_sdk()
     tools = newest(sdk / "build-tools")
     platform = sdk / "platforms" / f"android-{TARGET_SDK}" / "android.jar"
@@ -155,13 +180,10 @@ def main():
         apk.write(library, "lib/arm64-v8a/libbubbleshooter.so")
     aligned = OUT / "aligned.apk"
     run(tool(tools, "zipalign"), "-f", "4", unsigned, aligned)
-    if not KEY.exists():
-        KEY.parent.mkdir(exist_ok=True)
-        run(java_tool("keytool"), "-genkeypair", "-keystore", KEY, "-storetype", "PKCS12", "-storepass", KEY_PASSWORD,
-            "-alias", "release", "-keyalg", "RSA", "-keysize", "3072", "-validity", "18250",
-            "-dname", "CN=MoBe Bubble Shooter")
+    if key is None:
+        key = make_throwaway_key()
     apk = OUT / f"MoBeBubbleShooter-v{name}-android.apk"
-    run(tool(tools, "apksigner"), "sign", "--ks", KEY, "--ks-pass", f"pass:{KEY_PASSWORD}", "--out", apk, aligned)
+    run(tool(tools, "apksigner"), "sign", "--ks", key, "--ks-pass", f"pass:{KEY_PASSWORD}", "--out", apk, aligned)
     print(f"\nBuilt {apk.relative_to(ROOT)} ({apk.stat().st_size / 1e6:.1f} MB)")
 
     if "--install" in sys.argv:
