@@ -289,6 +289,9 @@ fn sky_of(g: &Game) -> Color {
 pub fn draw_background(t: f32, sky: Color) {
     let view = layout().view;
     gfx::gradient(view, sky);
+    if gfx::simple() {
+        return;
+    }
     // Slowly rising, out-of-focus light blobs.
     for i in 0..16u32 {
         let span = view.h + 240.0;
@@ -938,6 +941,7 @@ pub enum Setting {
     Sound { louder: bool },
     Symbols,
     Calm,
+    Simple,
     Updates,
 }
 
@@ -956,9 +960,10 @@ pub fn settings_overlay(save: &SaveData, input: &Input) -> Option<SettingsAction
 fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
     let updates = update::available();
     let more = if updates { 60.0 } else { 0.0 };
-    let panel = Rect::new(50.0, 170.0, VW - 100.0, 418.0 + more);
+    let top = 140.0;
+    let panel = Rect::new(50.0, top, VW - 100.0, 478.0 + more);
     ui::card(panel, 18.0, PANEL);
-    ui::text_shadowed("Settings", VW / 2.0, 226.0, 36.0, 1.0, WHITE);
+    ui::text_shadowed("Settings", VW / 2.0, top + 56.0, 36.0, 1.0, WHITE);
     let (left, right) = (panel.x + 24.0, panel.right() - 24.0);
     let mut action = None;
 
@@ -977,10 +982,10 @@ fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
         let louder = ui::button(more, "+", 24.0, input, level < VOLUME_STEPS);
         (quieter || louder).then_some(louder)
     };
-    if let Some(louder) = volume("Music", 256.0, save.music, save.music_level) {
+    if let Some(louder) = volume("Music", top + 86.0, save.music, save.music_level) {
         action = Some(Setting::Music { louder });
     }
-    if let Some(louder) = volume("Sound", 314.0, !save.muted, save.sound_level) {
+    if let Some(louder) = volume("Sound", top + 144.0, !save.muted, save.sound_level) {
         action = Some(Setting::Sound { louder });
     }
 
@@ -989,13 +994,16 @@ fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
         ui::text(note, left, y + 37.0, 12.5, Color::new(1.0, 1.0, 1.0, 0.5));
         ui::button(Rect::new(right - 80.0, y, 80.0, 44.0), if on { "On" } else { "Off" }, 18.0, input, true)
     };
-    if toggle("Colour symbols", "A shape on every colour", 374.0, save.symbols) {
+    if toggle("Colour symbols", "A shape on every colour", top + 204.0, save.symbols) {
         action = Some(Setting::Symbols);
     }
-    if toggle("Calm effects", "No shaking or flashing", 434.0, save.calm) {
+    if toggle("Calm effects", "No shaking or flashing", top + 264.0, save.calm) {
         action = Some(Setting::Calm);
     }
-    let mut done = Rect::new(VW / 2.0 - 90.0, 504.0 + more, 180.0, 48.0);
+    if toggle("Simple graphics", "Faster on older devices", top + 324.0, save.simple) {
+        action = Some(Setting::Simple);
+    }
+    let mut done = Rect::new(VW / 2.0 - 90.0, top + 394.0 + more, 180.0, 48.0);
     if updates {
         let state = update::state();
         let note = match &state {
@@ -1007,7 +1015,7 @@ fn settings_panel(save: &SaveData, input: &Input) -> Option<SettingsAction> {
             State::Installing(v) => format!("Installing {v}..."),
             State::Ready(v) | State::ByHand(v) => format!("{v} is waiting on the main menu"),
         };
-        if toggle("Automatic updates", &note, 494.0, save.updates) {
+        if toggle("Automatic updates", &note, top + 384.0, save.updates) {
             action = Some(Setting::Updates);
         }
         let half = (right - left - 10.0) / 2.0;

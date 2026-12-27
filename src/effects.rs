@@ -137,6 +137,11 @@ impl Effects {
 
     /// Advances everything; returns sounds that became due this frame.
     pub fn update(&mut self, dt: f32) -> Vec<Sfx> {
+        let steps = (dt / EFFECTS_STEP - 0.001).ceil().max(1.0);
+        (0..steps as u32).flat_map(|_| self.step(dt / steps)).collect()
+    }
+
+    fn step(&mut self, dt: f32) -> Vec<Sfx> {
         self.time += dt;
         self.shake = (self.shake - dt * 30.0).max(0.0);
         self.flash = (self.flash - dt * 2.5).max(0.0);
@@ -373,5 +378,30 @@ impl Effects {
             o.x += (t * 32.0).sin() * 1.3;
         }
         o
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_low_frame_rate_keeps_effects_steady() {
+        let after_a_second = |fps: u32| {
+            let mut fx = Effects::new();
+            fx.settle(0, 0, vec2(20.0, 0.0));
+            fx.pop(Vec2::ZERO, Cell::Color(0), 0.5, Some(Sfx::Star));
+            let mut sounds = 0;
+            let mut furthest = 0.0f32;
+            for _ in 0..fps {
+                sounds += fx.update(1.0 / fps as f32).len();
+                furthest = furthest.max(fx.offset[0][0].length());
+            }
+            assert!((fx.time - 1.0).abs() < 0.001);
+            (sounds, furthest <= 20.0, fx.offset[0][0].length() < 0.5)
+        };
+        for fps in [60, 30, 15, 10] {
+            assert_eq!(after_a_second(fps), (1, true, true), "{fps} frames a second");
+        }
     }
 }

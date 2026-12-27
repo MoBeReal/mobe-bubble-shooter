@@ -7,34 +7,49 @@
 //!     flashes on the way to the screen
 //!   * a shimmering shader for the rainbow bubble
 //!
-//! If shaders can't be compiled on a machine, everything falls back to plain
-//! drawing, so the game still runs.
+//! With simple graphics on, or if shaders can't be compiled on a machine, the
+//! scene is drawn straight to the window instead, which is far less work.
 
 use crate::config::*;
 use crate::ui;
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
 use macroquad::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 // ---------------------------------------------------------------------------
 // Sprites
 // ---------------------------------------------------------------------------
 
+/// The sprites share one texture, so that a whole board of them goes to the
+/// graphics chip in one go. Changing texture for every bubble is slow.
 pub struct Sprites {
+    sheet: Texture2D,
     /// Grey-shaded sphere; tinted per colour.
-    body: Texture2D,
+    body: Rect,
     /// White glossy highlights; drawn untinted on top of the body.
-    shine: Texture2D,
-    shadow: Texture2D,
-    glow: Texture2D,
+    shine: Rect,
+    shadow: Rect,
+    glow: Rect,
     gradient: Texture2D,
 }
 
 thread_local! {
     static SPRITES: RefCell<Option<Sprites>> = const { RefCell::new(None) };
     static RAINBOW: RefCell<Option<Material>> = const { RefCell::new(None) };
-    /// The texture this frame is being drawn into.
+    /// The texture this frame is being drawn into; none if that's the window.
     static SCENE: RefCell<Option<RenderTarget>> = const { RefCell::new(None) };
+    /// Where the virtual screen goes in window pixels.
+    static VIEWPORT: Cell<Rect> = const { Cell::new(Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }) };
+    static SIMPLE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Less detail, for slower devices: no glow, bending, shadows or backdrop lights.
+pub fn set_simple(on: bool) {
+    SIMPLE.with(|s| s.set(on));
+}
+
+pub fn simple() -> bool {
+    SIMPLE.with(|s| s.get())
 }
 
 fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
@@ -42,31 +57,30 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Builds an n x n texture from a function of (u, v) in -1..1 returning RGBA 0..1.
-fn make_sprite(n: u16, f: impl Fn(f32, f32) -> [f32; 4]) -> Texture2D {
-    let mut bytes = vec![0u8; n as usize * n as usize * 4];
-    for y in 0..n as usize {
-        for x in 0..n as usize {
-            let u = (x as f32 + 0.5) / n as f32 * 2.0 - 1.0;
-            let v = (y as f32 + 0.5) / n as f32 * 2.0 - 1.0;
-            let c = f(u, v);
-            let i = (y * n as usize + x) * 4;
-            for k in 0..4 {
-                bytes[i + k] = (c[k].clamp(0.0, 1.0) * 255.0).round() as u8;
-            }
+/// Draws an n x n sprite into `sheet` at (left, top) from a function of (u, v)
+/// in -1..1 returning RGBA 0..1, and returns its place. It carries on for GAP
+/// pixels around, so that smoothing at its edge never picks up a neighbour.
+fn add_sprite(sheet: &mut Image, left: u32, top: u32, n: u32, f: impl Fn(f32, f32) -> [f32; 4]) -> Rect {
+    for y in 0..n + 2 * GAP {
+        for x in 0..n + 2 * GAP {
+            let at = |i: u32| (i as f32 - GAP as f32 + 0.5) / n as f32 * 2.0 - 1.0;
+            let [r, g, b, a] = f(at(x), at(y)).map(|c| c.clamp(0.0, 1.0));
+            sheet.set_pixel(left - GAP + x, top - GAP + y, Color::new(r, g, b, a));
         }
     }
-    let tex = Texture2D::from_image(&Image { bytes, width: n, height: n });
-    tex.set_filter(FilterMode::Linear);
-    tex
+    Rect::new(left as f32, top as f32, n as f32, n as f32)
 }
 
+/// Empty pixels around each sprite on the sheet.
+const GAP: u32 = 2;
+
 fn make_sprites() -> Sprites {
-    const N: u16 = 128;
+    const N: u32 = 128;
+    let mut sheet = Image::gen_image_color(512, 256, BLANK);
     let edge = 2.5 / (N as f32 / 2.0); // anti-aliased rim, in radius units
     let light = vec3(-0.45, -0.55, 0.7).normalize();
 
-    let body = make_sprite(N, |u, v| {
+    let body = add_sprite(&mut sheet, GAP, GAP, N, |u, v| {
         let r = (u * u + v * v).sqrt();
         let a = ((1.0 - r) / edge).clamp(0.0, 1.0);
         let z = (1.0 - r * r).max(0.0).sqrt();
@@ -77,7 +91,7 @@ fn make_sprites() -> Sprites {
         [s, s, s, a]
     });
 
-    let shine = make_sprite(N, |u, v| {
+    let shine = add_sprite(&mut sheet, N + 3 * GAP, GAP, N, |u, v| {
         let r = (u * u + v * v).sqrt();
         let inside = ((1.0 - r) / edge).clamp(0.0, 1.0);
         // Main soft highlight: an ellipse tilted towards the light.
@@ -92,12 +106,12 @@ fn make_sprites() -> Sprites {
         [1.0, 1.0, 1.0, main.max(hot).max(rim) * inside]
     });
 
-    let shadow = make_sprite(64, |u, v| {
+    let shadow = add_sprite(&mut sheet, 2 * N + 5 * GAP, GAP, 64, |u, v| {
         let r = (u * u + v * v).sqrt();
         [0.0, 0.0, 0.0, 0.5 * (1.0 - smoothstep(0.35, 1.0, r))]
     });
 
-    let glow = make_sprite(64, |u, v| {
+    let glow = add_sprite(&mut sheet, 2 * N + 64 + 7 * GAP, GAP, 64, |u, v| {
         let r = (u * u + v * v).sqrt();
         [1.0, 1.0, 1.0, (1.0 - r).max(0.0).powf(2.2)]
     });
@@ -112,7 +126,10 @@ fn make_sprites() -> Sprites {
     let gradient = Texture2D::from_image(&Image { bytes, width: 1, height: 256 });
     gradient.set_filter(FilterMode::Linear);
 
-    Sprites { body, shine, shadow, glow, gradient }
+    let sheet = Texture2D::from_image(&sheet);
+    sheet.set_filter(FilterMode::Linear);
+
+    Sprites { sheet, body, shine, shadow, glow, gradient }
 }
 
 fn with_sprites(f: impl FnOnce(&Sprites)) {
@@ -123,28 +140,32 @@ fn with_sprites(f: impl FnOnce(&Sprites)) {
     });
 }
 
-fn quad(tex: &Texture2D, center: Vec2, size: Vec2, color: Color) {
+/// Draws a sprite from the sheet, or all of it for a shader that only needs a square.
+fn quad(s: &Sprites, sprite: Option<Rect>, center: Vec2, size: Vec2, color: Color) {
     let p = center - size / 2.0;
-    draw_texture_ex(tex, p.x, p.y, color, DrawTextureParams { dest_size: Some(size), ..Default::default() });
+    draw_texture_ex(&s.sheet, p.x, p.y, color, DrawTextureParams { dest_size: Some(size), source: sprite, ..Default::default() });
 }
 
 /// A shaded, glossy ball. `squash` scales x/y for jelly wobble.
 pub fn ball(pos: Vec2, r: f32, color: Color, alpha: f32, squash: Vec2) {
     with_sprites(|s| {
         let size = vec2(2.0 * r * squash.x, 2.0 * r * squash.y);
-        quad(&s.body, pos, size, Color::new(color.r, color.g, color.b, color.a * alpha));
-        quad(&s.shine, pos, size, Color::new(1.0, 1.0, 1.0, alpha));
+        quad(s, Some(s.body), pos, size, Color::new(color.r, color.g, color.b, color.a * alpha));
+        quad(s, Some(s.shine), pos, size, Color::new(1.0, 1.0, 1.0, alpha));
     });
 }
 
 /// Soft drop shadow (draw before the thing that casts it).
 pub fn shadow(pos: Vec2, r: f32, alpha: f32) {
-    with_sprites(|s| quad(&s.shadow, pos, Vec2::splat(2.0 * r), Color::new(1.0, 1.0, 1.0, alpha)));
+    if simple() {
+        return;
+    }
+    with_sprites(|s| quad(s, Some(s.shadow), pos, Vec2::splat(2.0 * r), Color::new(1.0, 1.0, 1.0, alpha)));
 }
 
 /// Soft radial glow in the given colour (its alpha sets the strength).
 pub fn glow(pos: Vec2, r: f32, color: Color) {
-    with_sprites(|s| quad(&s.glow, pos, Vec2::splat(2.0 * r), color));
+    with_sprites(|s| quad(s, Some(s.glow), pos, Vec2::splat(2.0 * r), color));
 }
 
 /// Fills `rect` with `top`, darkening towards the bottom.
@@ -164,7 +185,7 @@ pub fn rainbow(pos: Vec2, r: f32, time: f32) {
         let Some(mat) = m.as_ref() else { return false };
         mat.set_uniform("time", time);
         gl_use_material(mat);
-        with_sprites(|s| quad(&s.body, pos, Vec2::splat(2.0 * r), WHITE));
+        with_sprites(|s| quad(s, None, pos, Vec2::splat(2.0 * r), WHITE));
         gl_use_default_material();
         true
     });
@@ -181,7 +202,7 @@ pub fn rainbow(pos: Vec2, r: f32, time: f32) {
             );
         }
     }
-    with_sprites(|s| quad(&s.shine, pos, Vec2::splat(2.0 * r), WHITE));
+    with_sprites(|s| quad(s, Some(s.shine), pos, Vec2::splat(2.0 * r), WHITE));
 }
 
 // ---------------------------------------------------------------------------
@@ -391,7 +412,6 @@ pub struct Gfx {
     bloom_a: RenderTarget,
     bloom_b: RenderTarget,
     size: (u32, u32),
-    viewport: Rect,
 }
 
 fn target(w: u32, h: u32) -> RenderTarget {
@@ -404,6 +424,23 @@ fn target_camera(rt: &RenderTarget) -> Camera2D {
     let mut cam = Camera2D::from_display_rect(layout().view);
     cam.render_target = Some(rt.clone());
     cam
+}
+
+fn window_camera() -> Camera2D {
+    let v = VIEWPORT.with(|v| v.get());
+    let mut cam = Camera2D::from_display_rect(layout().view);
+    // With a viewport, macroquad draws straight to the window, whose y axis
+    // runs the other way; flip so (0, 0) stays at the top-left.
+    cam.zoom.y = -cam.zoom.y;
+    cam.viewport = Some((v.x.round() as i32, v.y.round() as i32, v.w.round() as i32, v.h.round() as i32));
+    cam
+}
+
+/// Clears the window, bars at the sides included, and starts drawing to it.
+fn start_window() {
+    set_default_camera();
+    clear_background(OUTER_BG);
+    set_camera(&window_camera());
 }
 
 /// Draws a render-target texture over the whole virtual screen. Render
@@ -419,13 +456,9 @@ fn draw_full(tex: &Texture2D) {
 
 /// Draws everything after this `dy` lower, until `shift(0.0)`.
 pub fn shift(dy: f32) {
-    SCENE.with(|t| {
-        if let Some(rt) = t.borrow().as_ref() {
-            let mut cam = target_camera(rt);
-            cam.target.y -= dy;
-            set_camera(&cam);
-        }
-    });
+    let mut cam = SCENE.with(|t| t.borrow().as_ref().map_or_else(window_camera, target_camera));
+    cam.target.y -= dy;
+    set_camera(&cam);
 }
 
 impl Gfx {
@@ -465,7 +498,6 @@ impl Gfx {
             bloom_a: target(1, 1),
             bloom_b: target(1, 1),
             size: (1, 1),
-            viewport: Rect::new(0.0, 0.0, 1.0, 1.0),
         }
     }
 
@@ -473,81 +505,91 @@ impl Gfx {
     /// window pixels. Returns how many texture pixels one virtual unit spans
     /// (for crisp text).
     pub fn begin(&mut self, viewport: Rect) -> f32 {
-        self.viewport = viewport;
-        // Supersample 2x when shaders can downsample it, within sane limits.
-        let ss = if self.post.is_some() { 2.0f32.min(2400.0 / viewport.h.max(1.0)).max(1.0) } else { 1.0 };
+        VIEWPORT.with(|v| v.set(viewport));
+        if simple() || self.post.is_none() {
+            self.resize(1, 1); // gives back the memory
+            SCENE.with(|t| *t.borrow_mut() = None);
+            start_window();
+            return viewport.w.round().max(1.0) / VW;
+        }
+        // Supersample 2x, within sane limits.
+        let ss = 2.0f32.min(2400.0 / viewport.h.max(1.0)).max(1.0);
         let w = (viewport.w * ss).round().max(1.0) as u32;
         let h = (viewport.h * ss).round().max(1.0) as u32;
-        if (w, h) != self.size {
-            self.size = (w, h);
-            self.scene = target(w, h);
-            self.bloom_a = target(w / 4, h / 4);
-            self.bloom_b = target(w / 4, h / 4);
-        }
+        self.resize(w, h);
         SCENE.with(|t| *t.borrow_mut() = Some(self.scene.clone()));
         set_camera(&target_camera(&self.scene));
         clear_background(BG);
         w as f32 / VW
     }
 
+    fn resize(&mut self, w: u32, h: u32) {
+        if (w, h) != self.size {
+            self.size = (w, h);
+            self.scene = target(w, h);
+            self.bloom_a = target(w / 4, h / 4);
+            self.bloom_b = target(w / 4, h / 4);
+        }
+    }
+
     /// Finishes the frame: bloom, composite and present to the window.
     pub fn end(&self, fx: &PostFx) {
+        let in_window = SCENE.with(|t| t.borrow().is_none());
+        let Some(p) = self.post.as_ref().filter(|_| !in_window) else {
+            return danger_glow(fx.danger);
+        };
         let time = get_time() as f32;
-        if let Some(p) = &self.post {
-            let (bw, bh) = ((self.size.0 / 4).max(1) as f32, (self.size.1 / 4).max(1) as f32);
+        let (bw, bh) = ((self.size.0 / 4).max(1) as f32, (self.size.1 / 4).max(1) as f32);
+
+        set_camera(&target_camera(&self.bloom_a));
+        clear_background(BLACK);
+        p.bright.set_uniform("texel", vec2(1.0 / self.size.0 as f32, 1.0 / self.size.1 as f32));
+        gl_use_material(&p.bright);
+        draw_full(&self.scene.texture);
+
+        for step in [1.0, 2.5] {
+            set_camera(&target_camera(&self.bloom_b));
+            p.blur.set_uniform("dir", vec2(step / bw, 0.0));
+            gl_use_material(&p.blur);
+            draw_full(&self.bloom_a.texture);
 
             set_camera(&target_camera(&self.bloom_a));
-            clear_background(BLACK);
-            p.bright.set_uniform("texel", vec2(1.0 / self.size.0 as f32, 1.0 / self.size.1 as f32));
-            gl_use_material(&p.bright);
-            draw_full(&self.scene.texture);
-
-            for step in [1.0, 2.5] {
-                set_camera(&target_camera(&self.bloom_b));
-                p.blur.set_uniform("dir", vec2(step / bw, 0.0));
-                gl_use_material(&p.blur);
-                draw_full(&self.bloom_a.texture);
-
-                set_camera(&target_camera(&self.bloom_a));
-                p.blur.set_uniform("dir", vec2(0.0, step / bh));
-                gl_use_material(&p.blur);
-                draw_full(&self.bloom_b.texture);
-            }
-            gl_use_default_material();
+            p.blur.set_uniform("dir", vec2(0.0, step / bh));
+            gl_use_material(&p.blur);
+            draw_full(&self.bloom_b.texture);
         }
+        gl_use_default_material();
 
-        set_default_camera();
-        clear_background(OUTER_BG);
-        let v = self.viewport;
+        start_window();
         let view = layout().view;
-        let mut cam = Camera2D::from_display_rect(view);
-        // With a viewport, macroquad draws straight to the window, whose y axis
-        // runs the other way; flip so (0, 0) stays at the top-left.
-        cam.zoom.y = -cam.zoom.y;
-        cam.viewport = Some((v.x.round() as i32, v.y.round() as i32, v.w.round() as i32, v.h.round() as i32));
-        set_camera(&cam);
+        let k = (fx.shock_t / SHOCK_TIME).clamp(0.0, 1.0);
+        p.composite.set_texture("Bloom", self.bloom_a.texture.clone());
+        p.composite.set_uniform("time", time);
+        p.composite.set_uniform(
+            "shock",
+            [fx.shock_pos.x / view.w, (fx.shock_pos.y - view.y) / view.h, k * 0.75, if k < 1.0 { 1.0 - k } else { 0.0 }],
+        );
+        p.composite.set_uniform("wobble", fx.wobble);
+        p.composite.set_uniform("danger", fx.danger);
+        p.composite.set_uniform("flash", fx.flash);
+        p.composite.set_uniform("aspect", view.w / view.h);
+        p.composite.set_uniform("ydown", YDOWN);
+        p.composite.set_uniform("bloom_amount", 0.9f32);
+        gl_use_material(&p.composite);
+        draw_full(&self.scene.texture);
+        gl_use_default_material();
+    }
+}
 
-        match &self.post {
-            Some(p) => {
-                let k = (fx.shock_t / SHOCK_TIME).clamp(0.0, 1.0);
-                p.composite.set_texture("Bloom", self.bloom_a.texture.clone());
-                p.composite.set_uniform("time", time);
-                p.composite.set_uniform(
-                    "shock",
-                    [fx.shock_pos.x / view.w, (fx.shock_pos.y - view.y) / view.h, k * 0.75, if k < 1.0 { 1.0 - k } else { 0.0 }],
-                );
-                p.composite.set_uniform("wobble", fx.wobble);
-                p.composite.set_uniform("danger", fx.danger);
-                p.composite.set_uniform("flash", fx.flash);
-                p.composite.set_uniform("aspect", view.w / view.h);
-                p.composite.set_uniform("ydown", YDOWN);
-                p.composite.set_uniform("bloom_amount", 0.9f32);
-                gl_use_material(&p.composite);
-                draw_full(&self.scene.texture);
-                gl_use_default_material();
-            }
-            None => draw_full(&self.scene.texture),
-        }
+/// The red warning at the bottom of the screen, without the shader.
+fn danger_glow(danger: f32) {
+    if danger > 0.0 {
+        let v = layout().view;
+        let pulse = 0.4 + 0.14 * (get_time() as f32 * 6.0).sin();
+        with_sprites(|s| {
+            let size = vec2(v.w * 2.0, v.h * 0.5);
+            quad(s, Some(s.glow), vec2(v.center().x, v.bottom()), size, Color::new(0.95, 0.12, 0.1, danger * pulse));
+        });
     }
 }
 

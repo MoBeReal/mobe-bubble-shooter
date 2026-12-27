@@ -93,6 +93,10 @@ pub fn layout() -> Layout {
 
 // ----- Feel ------------------------------------------------------------------
 
+/// Seconds. Below ten frames a second the game slows down instead of jumping.
+pub const LONGEST_FRAME: f32 = 0.1;
+/// The springs and particles take a longer frame in steps of this, to stay steady.
+pub const EFFECTS_STEP: f32 = 1.0 / 30.0;
 pub const SHOT_SPEED: f32 = 1150.0; // pixels per second
 /// A shot sticks when its centre comes within this fraction of a bubble's
 /// diameter of another bubble. Lower = easier to thread shots through gaps.

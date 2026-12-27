@@ -53,7 +53,7 @@ While you're playing, the mouse cursor is kept inside the game window so the aim
 
 Leaving the app for any reason pauses the game. If Android closes the app while it's in the background, your game is still there next time.
 
-**Settings**, on the menu and the pause screen, has the music and sound volumes, **Colour symbols**, which marks each colour with its own shape for anyone who finds some colours hard to tell apart, and **Calm effects**, which turns off shaking and flashing. **Automatic updates** can be switched off there too. The version number is at the bottom, and on the main menu.
+**Settings**, on the menu and the pause screen, has the music and sound volumes, **Colour symbols**, which marks each colour with its own shape for anyone who finds some colours hard to tell apart, and **Calm effects**, which turns off shaking and flashing. If the game runs slowly on an older phone or tablet, turn on **Simple graphics**: it leaves out the glow, shadows and moving lights. **Automatic updates** can be switched off there too. The version number is at the bottom, and on the main menu.
 
 ### Updates
 
