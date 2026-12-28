@@ -10,7 +10,7 @@ use crate::platform::{self, Outcome};
 use sha2::{Digest, Sha256};
 use std::sync::{Mutex, OnceLock};
 
-/// Another address can be built in to try updates out: see the README.
+/// Another address can be built in to try updates out: see docs/DEVELOPING.md.
 const LATEST: &str = match option_env!("MOBE_UPDATE_URL") {
     Some(url) => url,
     None => "https://api.github.com/repos/MoBeReal/mobe-bubble-shooter/releases/latest",
