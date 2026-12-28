@@ -430,7 +430,12 @@ mod tests {
         let exe = folder.join("game-v1.exe");
         std::fs::copy(std::env::var("ComSpec").unwrap(), &exe).unwrap();
         let mut running = std::process::Command::new(&exe).stdin(std::process::Stdio::piped()).spawn().unwrap();
-        assert!(swap(&exe, b"version 2"));
+        // Windows can keep the file to itself for a moment while the program starts.
+        let started = std::time::Instant::now();
+        while !swap(&exe, b"version 2") {
+            assert!(started.elapsed().as_secs() < 5, "a running program can't be swapped");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert_eq!(std::fs::read(&exe).unwrap(), b"version 2");
         assert!(folder.join("game-v1.old").exists() && !folder.join("game-v1.new").exists());
         assert!(running.try_wait().unwrap().is_none(), "still running");
