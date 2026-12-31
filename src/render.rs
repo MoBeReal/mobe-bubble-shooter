@@ -7,6 +7,9 @@ use crate::daily;
 use crate::effects::Kind;
 use crate::game::{Ammo, Game, Mode, Status};
 use crate::gfx::{self, PostFx};
+use crate::shapes::{
+    draw_circle, draw_circle_lines, draw_line, draw_poly, draw_rectangle, draw_rectangle_ex, draw_triangle,
+};
 use crate::grid::Cell;
 use crate::levels::{self, Goal};
 use crate::save::SaveData;
@@ -356,7 +359,7 @@ pub fn draw_game(g: &Game, best: u32) -> PostFx {
             let k = i as f32 / n;
             let a = 0.55 * (1.0 - 0.6 * k);
             let wave = 1.0 + 0.35 * ((t * 8.0 - i as f32 * 0.5).sin()).max(0.0);
-            draw_circle(p.x, p.y, 2.3 * wave, Color::new(1.0, 1.0, 1.0, a));
+            gfx::dot(*p, 2.3 * wave, Color::new(1.0, 1.0, 1.0, a));
         }
         // Ring the bubbles this shot would pop.
         for &(r, c) in &g.targets {
@@ -515,7 +518,7 @@ fn draw_particles(g: &Game, shake: Vec2) {
         match p.kind {
             Kind::Spark => {
                 let a = 1.0 - k;
-                draw_circle(p.pos.x, p.pos.y, 1.2 + 2.3 * a, with_alpha(p.tint, a));
+                gfx::dot(p.pos, 1.2 + 2.3 * a, with_alpha(p.tint, a));
             }
             Kind::Shard => {
                 let a = if k < 0.6 { 1.0 } else { (1.0 - k) / 0.4 };

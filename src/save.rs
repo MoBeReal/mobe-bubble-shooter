@@ -10,6 +10,8 @@ const DAILY_LOG: usize = 400;
 
 use crate::game::Tally;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Mutex, OnceLock};
 
 pub struct SaveData {
     pub endless_best: u32,
@@ -64,9 +66,51 @@ fn save_path() -> PathBuf {
     folder().join("save.txt")
 }
 
+/// Changes to files are made one after another on a thread of their own. They
+/// come right when bubbles start to pop, and a slow disk would hold that up.
+enum Job {
+    Write(PathBuf, String),
+    Remove(PathBuf),
+    /// Everything before this is done.
+    Tell(Sender<()>),
+}
+
+fn queue(job: Job) {
+    static QUEUE: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
+    let queue = QUEUE.get_or_init(|| {
+        let (sender, jobs) = channel();
+        std::thread::spawn(move || {
+            for job in jobs {
+                match job {
+                    Job::Write(path, text) => write_now(&path, &text),
+                    Job::Remove(path) => drop(std::fs::remove_file(path)),
+                    Job::Tell(done) => drop(done.send(())),
+                }
+            }
+        });
+        Mutex::new(sender)
+    });
+    let _ = queue.lock().unwrap().send(job);
+}
+
+pub fn write(path: PathBuf, text: String) {
+    queue(Job::Write(path, text));
+}
+
+pub fn remove(path: PathBuf) {
+    queue(Job::Remove(path));
+}
+
+/// Waits until all changes so far are on disk: before reading, or closing the game.
+pub fn settle() {
+    let (sender, done) = channel();
+    queue(Job::Tell(sender));
+    let _ = done.recv();
+}
+
 /// Writes a new file and swaps it in, so being closed halfway through can't
 /// leave a damaged one. Best-effort: a failed write just isn't kept.
-pub fn write(path: &Path, text: &str) {
+fn write_now(path: &Path, text: &str) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -275,7 +319,7 @@ impl SaveData {
             self.sound_level,
             self.music_level
         );
-        write(&save_path(), &text);
+        write(save_path(), text);
     }
 }
 
@@ -292,6 +336,22 @@ mod tests {
             assert!(!whole(damaged), "{damaged:?}");
             assert!((1..=2).contains(&SaveData::parse(damaged, 2).unlocked));
         }
+    }
+
+    #[test]
+    fn files_change_in_order() {
+        let folder = std::env::temp_dir().join(format!("mobe-save-{}", std::process::id()));
+        let path = folder.join("game.txt");
+        for i in 0..50 {
+            write(path.clone(), format!("{i}"));
+        }
+        settle();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "49");
+        write(path.clone(), "again".into());
+        remove(path.clone());
+        settle();
+        assert!(!path.exists());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
