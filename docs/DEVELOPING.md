@@ -58,6 +58,7 @@ The two tunes are original to this game and generated when it starts, so there's
 - **Smooth edges:** the scene is drawn off-screen at up to 2x resolution and scaled down.
 - **Bubbles:** shaded and glossy, from sprites the game generates when it starts.
 - **Post-processing:** a bloom pass, a shockwave and board wobble, a vignette and a pulsing red danger glow.
+- **Older devices:** everything but text and the backdrop is drawn from one sprite sheet, and shapes come from `src/shapes.rs` instead of macroquad for the same reason: each change of texture costs time. Letters are prepared in a few sizes when the game starts, because a new one means sending all of them to the graphics chip again. Files are written on their own thread.
 - **Fallback:** if a machine can't compile the shaders, the game falls back to plain drawing and still runs.
 
 Tuning starts in `gfx.rs`: bloom threshold (`BRIGHT`), `bloom_amount`, vignette strength (`COMPOSITE`).

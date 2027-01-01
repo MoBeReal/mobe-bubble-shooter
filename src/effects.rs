@@ -4,6 +4,7 @@
 
 use crate::audio::Sfx;
 use crate::config::*;
+use crate::gfx;
 use crate::grid::{Cell, Grid};
 use macroquad::prelude::*;
 
@@ -219,7 +220,8 @@ impl Effects {
         let color = look_color(look);
         self.particle(Kind::Flash, pos, Vec2::ZERO, look, WHITE, 0.12);
         self.particle(Kind::Ring, pos, Vec2::ZERO, look, color, 0.35).size = R;
-        for _ in 0..7 {
+        let (shards, sparks) = if gfx::simple() { (4, 0) } else { (7, 3) };
+        for _ in 0..shards {
             let a = rand_range(0.0, std::f32::consts::TAU);
             let v = vec2(a.cos(), a.sin()) * rand_range(120.0, 320.0);
             let p = self.particle(Kind::Shard, pos + v * 0.04, v, look, color, rand_range(0.4, 0.7));
@@ -227,7 +229,7 @@ impl Effects {
             p.rot = rand_range(0.0, 360.0);
             p.spin = rand_range(-720.0, 720.0);
         }
-        self.sparks(pos, WHITE, 3);
+        self.sparks(pos, WHITE, sparks);
     }
 
     pub fn pop(&mut self, pos: Vec2, look: Cell, delay: f32, sound: Option<Sfx>) {
@@ -265,8 +267,9 @@ impl Effects {
         self.shake = 12.0;
         self.ring(pos, BOMB_RADIUS * 0.7, Color::new(1.0, 0.75, 0.3, 1.0), 0.45);
         self.particle(Kind::Flash, pos, Vec2::ZERO, Cell::Empty, ORANGE, 0.3).size = 4.0;
-        self.sparks(pos, ORANGE, 30);
-        self.sparks(pos, YELLOW, 20);
+        let sparks = if gfx::simple() { 8 } else { 20 };
+        self.sparks(pos, ORANGE, sparks * 3 / 2);
+        self.sparks(pos, YELLOW, sparks);
     }
 
     /// A board bomb going off (optionally after a short delay, for chains).

@@ -7,6 +7,7 @@
 //! between systems are in platform.rs.
 
 use crate::platform::{self, Outcome};
+use crate::save;
 use sha2::{Digest, Sha256};
 use std::sync::{Mutex, OnceLock};
 
@@ -139,6 +140,7 @@ pub fn go_ahead() -> bool {
     match state() {
         State::Ready(version) => {
             set(State::Installing(version.clone()));
+            save::settle(); // starting the new version may end this one
             match platform::start_update() {
                 Outcome::Close => return true,
                 Outcome::Wait => {}

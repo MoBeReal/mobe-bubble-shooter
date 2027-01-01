@@ -48,15 +48,16 @@ pub struct Saved {
 }
 
 pub fn store(game: &Game, old_best: u32) {
-    save::write(&Slot::of(game.mode).path(), &to_text(game, old_best));
+    save::write(Slot::of(game.mode).path(), to_text(game, old_best));
 }
 
 pub fn forget(slot: Slot) {
-    let _ = std::fs::remove_file(slot.path());
+    save::remove(slot.path());
 }
 
 /// The unfinished game in `slot`, unless there is none or it can't be read.
 pub fn load(slot: Slot) -> Option<Saved> {
+    save::settle();
     let saved = from_text(&std::fs::read_to_string(slot.path()).ok()?)?;
     (Slot::of(saved.game.mode) == slot).then_some(saved)
 }

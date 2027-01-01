@@ -24,6 +24,7 @@ mod platform;
 mod render;
 mod resume;
 mod save;
+mod shapes;
 mod touch;
 mod ui;
 mod update;
@@ -381,7 +382,10 @@ async fn main() {
         }
         match &mut screen {
             Screen::Menu => match render::menu(&save, &waiting, &input) {
-                _ if esc && touch_mode() => platform::leave(),
+                _ if esc && touch_mode() => {
+                    save::settle();
+                    platform::leave()
+                }
                 Some(MenuAction::Endless) => {
                     audio.play(Sfx::Click);
                     next = Some(play_or_resume(Mode::Endless, &save));
@@ -423,7 +427,7 @@ async fn main() {
                         return;
                     }
                 }
-                Some(MenuAction::Quit) => return,
+                Some(MenuAction::Quit) => return save::settle(),
                 None => {}
             },
             Screen::Records => match render::records(&save, &input) {

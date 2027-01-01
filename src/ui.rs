@@ -1,5 +1,6 @@
 //! Input in virtual coordinates, crisp text in the bundled font, and buttons.
 
+use crate::shapes::draw_triangle;
 use crate::touch::Finger;
 use macroquad::prelude::*;
 use std::cell::{Cell as StdCell, RefCell};
@@ -7,12 +8,38 @@ use std::cell::{Cell as StdCell, RefCell};
 thread_local! {
     static SCALE: StdCell<f32> = const { StdCell::new(1.0) };
     static FONT: RefCell<Option<Font>> = const { RefCell::new(None) };
+    /// How many of GLYPH_SIZES have been prepared.
+    static PREPARED: StdCell<usize> = const { StdCell::new(0) };
 }
 
-/// How many real pixels one virtual unit covers, so glyphs are rasterized at
-/// their true on-screen size instead of being stretched.
+/// The heights in pixels that letters are drawn at, to be scaled down a little
+/// to the size a text needs. A letter in a new height means sending the whole
+/// sheet of letters to the graphics chip again, which an older tablet can't do
+/// without a hitch, so there are only a few and they are prepared beforehand.
+const GLYPH_SIZES: [u16; 6] = [24, 34, 48, 68, 96, 128];
+/// The largest text, in virtual units.
+const LARGEST: f32 = 54.0;
+
+/// The place in GLYPH_SIZES for text this many pixels high.
+fn glyph_size(pixels: f32) -> usize {
+    GLYPH_SIZES.iter().position(|&s| s as f32 >= pixels).unwrap_or(GLYPH_SIZES.len() - 1)
+}
+
+/// How many real pixels one virtual unit covers, to pick letters at least as
+/// detailed as the screen.
 pub fn set_scale(s: f32) {
     SCALE.with(|v| v.set(s.max(0.1)));
+    let needed = glyph_size(LARGEST * scale()) + 1;
+    let prepared = PREPARED.with(|p| p.get());
+    if needed > prepared {
+        PREPARED.with(|p| p.set(needed));
+        let letters: Vec<char> = (' '..='~').collect();
+        with_font(|font| {
+            for &size in &GLYPH_SIZES[prepared..needed] {
+                font.inspect(|f| f.populate_font_cache(&letters, size));
+            }
+        });
+    }
 }
 
 pub fn set_font(font: Font) {
@@ -138,15 +165,20 @@ pub fn clickable(r: Rect, input: &Input) -> (bool, bool) {
     (over || chosen, (over && input.left) || (chosen && f.enter))
 }
 
-/// Text with an extra animation scale (1.0 = normal) that doesn't create new
-/// glyph sizes, so bouncing text stays cheap.
+/// The height to draw letters at for text of this size, and the scale to go with it.
+fn glyphs(size: f32) -> (u16, f32) {
+    let height = GLYPH_SIZES[glyph_size(size * scale())];
+    (height, size / height as f32)
+}
+
+/// Text with an extra animation scale (1.0 = normal).
 pub fn text_ex(s: &str, x: f32, y: f32, size: f32, anim: f32, color: Color) {
-    let k = scale();
+    let (font_size, fit) = glyphs(size);
     with_font(|font| {
         draw_text_ex(s, x, y, TextParams {
             font,
-            font_size: (size * k).round().max(1.0) as u16,
-            font_scale: anim / k,
+            font_size,
+            font_scale: anim * fit,
             color,
             ..Default::default()
         })
@@ -171,8 +203,8 @@ pub fn grouped(n: u32) -> String {
 }
 
 pub fn text_width(s: &str, size: f32) -> f32 {
-    let k = scale();
-    with_font(|font| measure_text(s, font, (size * k).round().max(1.0) as u16, 1.0 / k).width)
+    let (font_size, fit) = glyphs(size);
+    with_font(|font| measure_text(s, font, font_size, fit).width)
 }
 
 /// Centred text, scaled about its middle by `anim`.

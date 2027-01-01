@@ -11,6 +11,7 @@
 //! scene is drawn straight to the window instead, which is far less work.
 
 use crate::config::*;
+use crate::shapes::draw_triangle;
 use crate::ui;
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
 use macroquad::prelude::*;
@@ -28,8 +29,14 @@ pub struct Sprites {
     body: Rect,
     /// White glossy highlights; drawn untinted on top of the body.
     shine: Rect,
+    /// Both together in the usual colours, which is half the work to draw.
+    ready: [(Color, Rect); READY],
     shadow: Rect,
     glow: Rect,
+    /// A plain white disc.
+    dot: Rect,
+    /// The middle of a white patch, in 0..1 across the sheet.
+    white: Vec2,
     gradient: Texture2D,
 }
 
@@ -57,30 +64,47 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Draws an n x n sprite into `sheet` at (left, top) from a function of (u, v)
-/// in -1..1 returning RGBA 0..1, and returns its place. It carries on for GAP
-/// pixels around, so that smoothing at its edge never picks up a neighbour.
-fn add_sprite(sheet: &mut Image, left: u32, top: u32, n: u32, f: impl Fn(f32, f32) -> [f32; 4]) -> Rect {
-    for y in 0..n + 2 * GAP {
-        for x in 0..n + 2 * GAP {
-            let at = |i: u32| (i as f32 - GAP as f32 + 0.5) / n as f32 * 2.0 - 1.0;
-            let [r, g, b, a] = f(at(x), at(y)).map(|c| c.clamp(0.0, 1.0));
-            sheet.set_pixel(left - GAP + x, top - GAP + y, Color::new(r, g, b, a));
-        }
-    }
-    Rect::new(left as f32, top as f32, n as f32, n as f32)
+/// Sprites are packed onto one image, in rows from the top.
+struct Sheet {
+    image: Image,
+    x: u32,
+    y: u32,
+    row: u32,
 }
 
-/// Empty pixels around each sprite on the sheet.
+/// Pixels each sprite carries on for past its edge, so that smoothing there
+/// never picks up a neighbour.
 const GAP: u32 = 2;
+
+impl Sheet {
+    /// Draws an n x n sprite from a function of (u, v) in -1..1 returning RGBA
+    /// 0..1, and returns its place.
+    fn add(&mut self, n: u32, f: impl Fn(f32, f32) -> [f32; 4]) -> Rect {
+        let full = n + 2 * GAP;
+        if self.x + full > self.image.width as u32 {
+            (self.x, self.y, self.row) = (0, self.y + self.row, 0);
+        }
+        let (left, top) = (self.x, self.y);
+        self.x += full;
+        self.row = self.row.max(full);
+        let at = |i: u32| (i as f32 - GAP as f32 + 0.5) / n as f32 * 2.0 - 1.0;
+        for y in 0..full {
+            for x in 0..full {
+                let [r, g, b, a] = f(at(x), at(y)).map(|c| c.clamp(0.0, 1.0));
+                self.image.set_pixel(left + x, top + y, Color::new(r, g, b, a));
+            }
+        }
+        Rect::new((left + GAP) as f32, (top + GAP) as f32, n as f32, n as f32)
+    }
+}
 
 fn make_sprites() -> Sprites {
     const N: u32 = 128;
-    let mut sheet = Image::gen_image_color(512, 256, BLANK);
+    let mut sheet = Sheet { image: Image::gen_image_color(1024, 512, BLANK), x: 0, y: 0, row: 0 };
     let edge = 2.5 / (N as f32 / 2.0); // anti-aliased rim, in radius units
     let light = vec3(-0.45, -0.55, 0.7).normalize();
 
-    let body = add_sprite(&mut sheet, GAP, GAP, N, |u, v| {
+    let shade = |u: f32, v: f32| {
         let r = (u * u + v * v).sqrt();
         let a = ((1.0 - r) / edge).clamp(0.0, 1.0);
         let z = (1.0 - r * r).max(0.0).sqrt();
@@ -89,9 +113,8 @@ fn make_sprites() -> Sprites {
         s *= 1.0 - 0.3 * smoothstep(0.72, 1.0, r); // darker rim
         s += 0.16 * smoothstep(0.55, 0.97, r) * (0.6 * u + 0.75 * v).max(0.0); // bounce light
         [s, s, s, a]
-    });
-
-    let shine = add_sprite(&mut sheet, N + 3 * GAP, GAP, N, |u, v| {
+    };
+    let gloss = |u: f32, v: f32| {
         let r = (u * u + v * v).sqrt();
         let inside = ((1.0 - r) / edge).clamp(0.0, 1.0);
         // Main soft highlight: an ellipse tilted towards the light.
@@ -104,17 +127,29 @@ fn make_sprites() -> Sprites {
         // Thin rim light on the shadow side.
         let rim = 0.22 * smoothstep(0.8, 0.92, r) * (1.0 - smoothstep(0.93, 1.0, r)) * (0.5 * u + 0.8 * v).max(0.0);
         [1.0, 1.0, 1.0, main.max(hot).max(rim) * inside]
+    };
+    let body = sheet.add(N, shade);
+    let shine = sheet.add(N, gloss);
+    let ready = std::array::from_fn(|i| {
+        let color = ready_color(i);
+        let place = sheet.add(N, |u, v| {
+            let ([s, _, _, a], [_, _, _, m]) = (shade(u, v), gloss(u, v));
+            let lit = |c: f32| s.min(1.0) * c * (1.0 - m) + m;
+            [lit(color.r), lit(color.g), lit(color.b), a]
+        });
+        (color, place)
     });
 
-    let shadow = add_sprite(&mut sheet, 2 * N + 5 * GAP, GAP, 64, |u, v| {
+    let shadow = sheet.add(64, |u, v| {
         let r = (u * u + v * v).sqrt();
         [0.0, 0.0, 0.0, 0.5 * (1.0 - smoothstep(0.35, 1.0, r))]
     });
-
-    let glow = add_sprite(&mut sheet, 2 * N + 64 + 7 * GAP, GAP, 64, |u, v| {
+    let glow = sheet.add(64, |u, v| {
         let r = (u * u + v * v).sqrt();
         [1.0, 1.0, 1.0, (1.0 - r).max(0.0).powf(2.2)]
     });
+    let dot = sheet.add(64, |u, v| [1.0, 1.0, 1.0, (1.0 - (u * u + v * v).sqrt()) * 16.0]);
+    let white = sheet.add(8, |_, _| [1.0; 4]).center() / vec2(sheet.image.width as f32, sheet.image.height as f32);
 
     // Vertical background gradient, from full brightness to a third of it.
     let mut bytes = Vec::with_capacity(256 * 4);
@@ -126,10 +161,17 @@ fn make_sprites() -> Sprites {
     let gradient = Texture2D::from_image(&Image { bytes, width: 1, height: 256 });
     gradient.set_filter(FilterMode::Linear);
 
-    let sheet = Texture2D::from_image(&sheet);
+    let sheet = Texture2D::from_image(&sheet.image);
     sheet.set_filter(FilterMode::Linear);
 
-    Sprites { sheet, body, shine, shadow, glow, gradient }
+    Sprites { sheet, body, shine, ready, shadow, glow, dot, white, gradient }
+}
+
+/// The colours that most balls have, drawn ready-made.
+const READY: usize = MAX_COLORS + 1;
+
+fn ready_color(i: usize) -> Color {
+    if i < MAX_COLORS { palette(i as u8) } else { STONE }
 }
 
 fn with_sprites(f: impl FnOnce(&Sprites)) {
@@ -150,6 +192,9 @@ fn quad(s: &Sprites, sprite: Option<Rect>, center: Vec2, size: Vec2, color: Colo
 pub fn ball(pos: Vec2, r: f32, color: Color, alpha: f32, squash: Vec2) {
     with_sprites(|s| {
         let size = vec2(2.0 * r * squash.x, 2.0 * r * squash.y);
+        if let Some((_, ready)) = s.ready.iter().find(|(c, _)| *c == color) {
+            return quad(s, Some(*ready), pos, size, Color::new(1.0, 1.0, 1.0, alpha));
+        }
         quad(s, Some(s.body), pos, size, Color::new(color.r, color.g, color.b, color.a * alpha));
         quad(s, Some(s.shine), pos, size, Color::new(1.0, 1.0, 1.0, alpha));
     });
@@ -166,6 +211,19 @@ pub fn shadow(pos: Vec2, r: f32, alpha: f32) {
 /// Soft radial glow in the given colour (its alpha sets the strength).
 pub fn glow(pos: Vec2, r: f32, color: Color) {
     with_sprites(|s| quad(s, Some(s.glow), pos, Vec2::splat(2.0 * r), color));
+}
+
+/// A small filled circle, with less to draw than `draw_circle`.
+pub fn dot(pos: Vec2, r: f32, color: Color) {
+    with_sprites(|s| quad(s, Some(s.dot), pos, Vec2::splat(2.0 * r), color));
+}
+
+/// Triangles in one colour, for `shapes`.
+pub fn solid(points: &[Vec2], indices: Vec<u16>, color: Color) {
+    with_sprites(|s| {
+        let vertices = points.iter().map(|p| Vertex::new(p.x, p.y, 0.0, s.white.x, s.white.y, color)).collect();
+        draw_mesh(&Mesh { vertices, indices, texture: Some(s.sheet.clone()) });
+    });
 }
 
 /// Fills `rect` with `top`, darkening towards the bottom.
